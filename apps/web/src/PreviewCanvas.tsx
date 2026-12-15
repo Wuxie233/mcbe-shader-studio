@@ -2,8 +2,15 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { borderMask, faceCoordFromPosition, orientedFaceCoordFromPosition, palette } from '@studio/glsl'
 import { overlayPattern } from '@studio/selection'
+import { skyboxTextures } from '@studio/skybox'
 import { trailTexture } from '@studio/trail'
-import type { BlockSelectionConfig, WalkTrailConfig } from '@studio/schema'
+import type {
+  BlockSelectionConfig,
+  ChunkFadeConfig,
+  FishingLineConfig,
+  SkyboxConfig,
+  WalkTrailConfig,
+} from '@studio/schema'
 import {
   createCrackTexture,
   createDirtTexture,
@@ -19,12 +26,96 @@ export type TestBlockKind = 'grass' | 'stone' | 'leaves' | 'slab'
 interface PreviewCanvasProps {
   config: BlockSelectionConfig
   trail?: WalkTrailConfig
+  skybox?: SkyboxConfig
+  fishing?: FishingLineConfig
+  chunkFade?: ChunkFadeConfig
+  daylight: number
   walking: boolean
   blockKind: TestBlockKind
   crackStage: number
   paused: boolean
   splitEnabled: boolean
   splitRatio: number
+}
+
+function buildFishingMaterial(config: FishingLineConfig): THREE.ShaderMaterial {
+  const vertexShader = `
+    varying vec3 vLinePos;
+    uniform float uSag;
+    void main() {
+      vec3 p = position;
+      float d = length(p);
+      float sagWeight = smoothstep(0.0, 1.2, d) * exp(-d * 0.14);
+      p.y -= uSag * sagWeight;
+      vLinePos = p;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    }
+  `
+  const fragmentShader = `
+    uniform float uTime;
+    uniform float uOpacity;
+    varying vec3 vLinePos;
+    ${palette(config)}
+    void main() {
+      vec3 col = studio_palette(vLinePos * 0.45, uTime);
+      gl_FragColor = vec4(col, uOpacity);
+    }
+  `
+  return new THREE.ShaderMaterial({
+    vertexShader,
+    fragmentShader,
+    uniforms: {
+      uTime: { value: 0 },
+      uSag: { value: config.sagAmount },
+      uOpacity: { value: config.opacity },
+    },
+    transparent: config.opacity < 1,
+    depthWrite: config.opacity >= 1,
+  })
+}
+
+function buildSkyFaceMaterial(texture: THREE.Texture, dualSky: boolean, tintHex: string, daylight: number) {
+  const tint = new THREE.Color(tintHex)
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: texture },
+      uDual: { value: dualSky ? 1 : 0 },
+      uDaylight: { value: daylight },
+      uTint: { value: new THREE.Vector3(tint.r, tint.g, tint.b) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform float uDual;
+      uniform float uDaylight;
+      uniform vec3 uTint;
+      varying vec2 vUv;
+      void main() {
+        float pad = 2.5 / 128.0;
+        float u = mix(pad, 1.0 - pad, clamp(vUv.x, 0.0, 1.0));
+        vec3 col;
+        if (uDual > 0.5) {
+          float vDay = mix(0.5 + pad, 1.0 - pad, clamp(vUv.y, 0.0, 1.0));
+          float vNight = mix(pad, 0.5 - pad, clamp(vUv.y, 0.0, 1.0));
+          vec3 dayCol = texture2D(uMap, vec2(u, vDay)).rgb;
+          vec3 nightCol = texture2D(uMap, vec2(u, vNight)).rgb;
+          col = mix(nightCol, dayCol, clamp(uDaylight, 0.0, 1.0));
+        } else {
+          float v = mix(pad, 1.0 - pad, clamp(vUv.y, 0.0, 1.0));
+          col = texture2D(uMap, vec2(u, v)).rgb;
+        }
+        gl_FragColor = vec4(col * uTint, 1.0);
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: false,
+  })
 }
 
 function buildSelectionMaterial(
@@ -122,6 +213,10 @@ function buildSelectionMaterial(
 export function PreviewCanvas({
   config,
   trail,
+  skybox,
+  fishing,
+  chunkFade,
+  daylight,
   walking,
   blockKind,
   crackStage,
@@ -130,10 +225,37 @@ export function PreviewCanvas({
   splitRatio,
 }: PreviewCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
-  const stateRef = useRef({ config, trail, walking, blockKind, crackStage, paused, splitEnabled, splitRatio })
-  stateRef.current = { config, trail, walking, blockKind, crackStage, paused, splitEnabled, splitRatio }
+  const stateRef = useRef({
+    config,
+    trail,
+    skybox,
+    fishing,
+    chunkFade,
+    daylight,
+    walking,
+    blockKind,
+    crackStage,
+    paused,
+    splitEnabled,
+    splitRatio,
+  })
+  stateRef.current = {
+    config,
+    trail,
+    skybox,
+    fishing,
+    chunkFade,
+    daylight,
+    walking,
+    blockKind,
+    crackStage,
+    paused,
+    splitEnabled,
+    splitRatio,
+  }
 
   const overlayMatRef = useRef<THREE.ShaderMaterial | null>(null)
+  const blockGroupRef = useRef<THREE.Group | null>(null)
   const blockMeshRef = useRef<THREE.Mesh | null>(null)
   const overlayMeshRef = useRef<THREE.Mesh | null>(null)
   const vanillaOverlayMeshRef = useRef<THREE.Mesh | null>(null)
@@ -141,6 +263,12 @@ export function PreviewCanvas({
   const trailTextureRef = useRef<THREE.Texture | null>(null)
   const trailGroupRef = useRef<THREE.Group | null>(null)
   const walkerGroupRef = useRef<THREE.Group | null>(null)
+  const skyboxMeshRef = useRef<THREE.Mesh | null>(null)
+  const skyboxMatsRef = useRef<THREE.ShaderMaterial[]>([])
+  const skyboxTexsRef = useRef<THREE.Texture[]>([])
+  const fishingGroupRef = useRef<THREE.Group | null>(null)
+  const fishingLineRef = useRef<THREE.Line | null>(null)
+  const fishingMatRef = useRef<THREE.ShaderMaterial | null>(null)
   const texturesRef = useRef<{
     grassTop: THREE.CanvasTexture
     grassSide: THREE.CanvasTexture
@@ -189,6 +317,57 @@ export function PreviewCanvas({
 
     const group = new THREE.Group()
     scene.add(group)
+    blockGroupRef.current = group
+
+    // Skybox Pro dome (6-face cubemap with day/night blend & rotation)
+    const skyGeom = new THREE.BoxGeometry(48, 48, 48)
+    const skyMesh = new THREE.Mesh(skyGeom, new THREE.MeshBasicMaterial({ visible: false, side: THREE.BackSide }))
+    skyMesh.visible = false
+    scene.add(skyMesh)
+    skyboxMeshRef.current = skyMesh
+
+    // Fishing Line Pro rig (stylized rod + bobber + curved parabolic line)
+    const fishingGroup = new THREE.Group()
+    const rod = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.02, 0.032, 1.35, 8),
+      new THREE.MeshLambertMaterial({ color: 0x8b5a2b }),
+    )
+    rod.position.set(-1.35, 0.35, 0.85)
+    rod.rotation.z = -0.62
+    rod.rotation.x = 0.25
+    const bobber = new THREE.Mesh(
+      new THREE.SphereGeometry(0.075, 12, 12),
+      new THREE.MeshLambertMaterial({ color: 0xef4444 }),
+    )
+    bobber.position.set(1.25, -0.42, -0.75)
+    const linePts: THREE.Vector3[] = []
+    const startPt = new THREE.Vector3(1.25, -0.42, -0.75) // anchored at bobber (d = 0)
+    const endPt = new THREE.Vector3(-0.92, 0.86, 0.68) // rod tip
+    const lineSpan = endPt.clone().sub(startPt)
+    for (let i = 0; i <= 32; i++) {
+      const t = i / 32
+      linePts.push(lineSpan.clone().multiplyScalar(t))
+    }
+    const lineGeom = new THREE.BufferGeometry().setFromPoints(linePts)
+    const lineMat = buildFishingMaterial(
+      stateRef.current.fishing ?? {
+        enabled: true,
+        palette: 'flow',
+        primaryColor: '#00FFEC',
+        secondaryColor: '#C465FF',
+        speed: 1,
+        sagAmount: 0.35,
+        opacity: 1,
+      },
+    )
+    const fishingLine = new THREE.Line(lineGeom, lineMat)
+    fishingLine.position.copy(startPt)
+    fishingGroup.add(rod, bobber, fishingLine)
+    fishingGroup.visible = Boolean(stateRef.current.fishing?.enabled)
+    scene.add(fishingGroup)
+    fishingGroupRef.current = fishingGroup
+    fishingLineRef.current = fishingLine
+    fishingMatRef.current = lineMat
 
     const baseGeom = new THREE.BoxGeometry(1, 1, 1)
     const blockMesh = new THREE.Mesh(baseGeom, new THREE.MeshLambertMaterial({ map: tex.stone }))
@@ -333,11 +512,40 @@ export function PreviewCanvas({
         splitRatio: ratio,
         config: cfg,
         trail: trailCfg,
+        skybox: skyCfg,
+        fishing: fishCfg,
+        chunkFade: chunkCfg,
+        daylight: dayVal,
         walking: isWalking,
       } = stateRef.current
       if (!isPaused) simTime += dt
       if (overlayMatRef.current) {
         overlayMatRef.current.uniforms.uTime.value = simTime
+      }
+      if (fishingMatRef.current) {
+        fishingMatRef.current.uniforms.uTime.value = simTime
+      }
+      if (fishingGroupRef.current) {
+        fishingGroupRef.current.visible = Boolean(fishCfg?.enabled)
+      }
+      if (skyboxMeshRef.current) {
+        const skyActive = Boolean(skyCfg?.enabled)
+        skyboxMeshRef.current.visible = skyActive
+        if (skyActive && skyCfg) {
+          skyboxMeshRef.current.rotation.y = simTime * skyCfg.rotationSpeed
+          for (const mat of skyboxMatsRef.current) {
+            mat.uniforms.uDaylight.value = dayVal
+          }
+        }
+      }
+      if (blockGroupRef.current) {
+        if (chunkCfg?.enabled && chunkCfg.mode === 'rise') {
+          const cycle = (simTime * 0.45) % 1.4
+          const alpha = cycle < 0.75 ? Math.max(0, 1 - cycle / 0.75) : 0
+          blockGroupRef.current.position.y = -Math.min(1.6, (chunkCfg.height / 10) * 0.9) * alpha * alpha
+        } else {
+          blockGroupRef.current.position.y = 0
+        }
       }
 
       // Walk Trail Pro simulation (world-space particles + stop-to-fade)
@@ -562,6 +770,68 @@ export function PreviewCanvas({
     overlayMatRef.current = nextMat
     overlayMesh.material = nextMat
   }, [config, blockKind])
+
+  // Sync Skybox Pro 6-face cubemap textures from real @studio/skybox PNGs
+  useEffect(() => {
+    const skyMesh = skyboxMeshRef.current
+    if (!skyMesh || !skybox?.enabled) return
+    let cancelled = false
+    try {
+      const { textures } = skyboxTextures(skybox)
+      // Three.js BoxGeometry material order: +X, -X, +Y, -Y, +Z, -Z
+      // MCBE cubemap face order: 0:+Z, 1:+X, 2:-Z, 3:-X, 4:+Y, 5:-Y
+      const faceOrder = [1, 3, 4, 5, 0, 2]
+      const loadedTexs: THREE.Texture[] = new Array(6)
+      let done = 0
+      faceOrder.forEach((mcFace, boxIdx) => {
+        const bytes = textures[mcFace].bytes
+        const blob = new Blob([bytes.slice().buffer], { type: 'image/png' })
+        const url = URL.createObjectURL(blob)
+        const img = new Image()
+        img.onload = () => {
+          URL.revokeObjectURL(url)
+          if (cancelled) return
+          const tex = new THREE.Texture(img)
+          tex.minFilter = THREE.LinearFilter
+          tex.magFilter = THREE.LinearFilter
+          tex.colorSpace = THREE.SRGBColorSpace
+          tex.needsUpdate = true
+          loadedTexs[boxIdx] = tex
+          done++
+          if (done === 6 && !cancelled) {
+            for (const oldMat of skyboxMatsRef.current) oldMat.dispose()
+            for (const oldTex of skyboxTexsRef.current) oldTex.dispose()
+            const mats = loadedTexs.map(t =>
+              buildSkyFaceMaterial(t, skybox.dualSky, skybox.tintColor, stateRef.current.daylight),
+            )
+            skyboxTexsRef.current = loadedTexs
+            skyboxMatsRef.current = mats
+            skyMesh.material = mats
+          }
+        }
+        img.onerror = () => URL.revokeObjectURL(url)
+        img.src = url
+      })
+    } catch {
+      // Ignore incomplete custom 6-face upload
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [skybox?.enabled, skybox?.preset, skybox?.dualSky, skybox?.tintColor, skybox?.customFaces])
+
+  // Sync Fishing Line Pro shader
+  useEffect(() => {
+    const line = fishingLineRef.current
+    if (!line || !fishing?.enabled) return
+    const nextMat = buildFishingMaterial(fishing)
+    if (fishingMatRef.current) {
+      nextMat.uniforms.uTime.value = fishingMatRef.current.uniforms.uTime.value
+      fishingMatRef.current.dispose()
+    }
+    fishingMatRef.current = nextMat
+    line.material = nextMat
+  }, [fishing])
 
   // Sync mining crack stage
   useEffect(() => {

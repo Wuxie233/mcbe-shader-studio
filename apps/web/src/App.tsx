@@ -4,9 +4,15 @@ import { compilePack } from '@studio/compiler'
 import {
   builtInPresets,
   decodePreset,
+  defaultChunkFadeConfig,
+  defaultFishingLineConfig,
+  defaultSkyboxConfig,
   defaultWalkTrailConfig,
   encodePreset,
   type BlockSelectionConfig,
+  type ChunkFadeConfig,
+  type FishingLineConfig,
+  type SkyboxConfig,
   type StudioPreset,
   type WalkTrailConfig,
 } from '@studio/schema'
@@ -46,6 +52,7 @@ export function App() {
   const [crackStage, setCrackStage] = useState(0)
   const [paused, setPaused] = useState(false)
   const [walking, setWalking] = useState(true)
+  const [daylight, setDaylight] = useState(0.85)
   const [splitEnabled, setSplitEnabled] = useState(false)
   const [splitRatio, setSplitRatio] = useState(0.5)
   const [copied, setCopied] = useState(false)
@@ -64,6 +71,9 @@ export function App() {
 
   const selection = preset.modules.selection
   const trail = preset.modules.trail
+  const skybox = preset.modules.skybox
+  const fishing = preset.modules.fishing
+  const chunkFade = preset.modules.chunkFade
 
   // Sync preset to URL hash for instant sharing (skip if large custom PNG exceeds URL comfort limit)
   useEffect(() => {
@@ -95,6 +105,61 @@ export function App() {
         trail: { ...(prev.modules.trail ?? { ...defaultWalkTrailConfig(), enabled: false }), ...patch },
       },
     }))
+  }
+
+  const updateSkybox = (patch: Partial<SkyboxConfig>) => {
+    setPreset(prev => ({
+      ...prev,
+      modules: {
+        ...prev.modules,
+        skybox: { ...(prev.modules.skybox ?? { ...defaultSkyboxConfig(), enabled: false }), ...patch },
+      },
+    }))
+  }
+
+  const updateFishing = (patch: Partial<FishingLineConfig>) => {
+    setPreset(prev => ({
+      ...prev,
+      modules: {
+        ...prev.modules,
+        fishing: { ...(prev.modules.fishing ?? { ...defaultFishingLineConfig(), enabled: false }), ...patch },
+      },
+    }))
+  }
+
+  const updateChunkFade = (patch: Partial<ChunkFadeConfig>) => {
+    setPreset(prev => ({
+      ...prev,
+      modules: {
+        ...prev.modules,
+        chunkFade: { ...(prev.modules.chunkFade ?? defaultChunkFadeConfig()), ...patch },
+      },
+    }))
+  }
+
+  const handleSkyboxFacesUpload = async (files: FileList | null) => {
+    if (!files || files.length !== 6) {
+      setError('请一次选择 6 张正方形 PNG 贴图（按文件名顺序对应 cubemap_0..5）。')
+      return
+    }
+    const sorted = Array.from(files).sort((a, b) => a.name.localeCompare(b.name))
+    const urls: string[] = []
+    for (const file of sorted) {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+        reader.onerror = () => reject(new Error('读取 PNG 失败'))
+        reader.readAsDataURL(file)
+      })
+      if (!dataUrl.startsWith('data:image/png;base64,')) {
+        setError('所有天空盒贴图都必须是标准 PNG 格式。')
+        return
+      }
+      urls.push(dataUrl)
+    }
+    setError(null)
+    const tuple = urls as [string, string, string, string, string, string]
+    updateSkybox({ enabled: true, preset: 'custom', customFaces: { day: tuple } })
   }
 
   const handleTrailPngUpload = (file: File | undefined) => {
@@ -265,6 +330,10 @@ export function App() {
           <PreviewCanvas
             config={selection}
             trail={trail}
+            skybox={skybox}
+            fishing={fishing}
+            chunkFade={chunkFade}
+            daylight={daylight}
             walking={walking}
             blockKind={blockKind}
             crackStage={crackStage}
@@ -276,6 +345,19 @@ export function App() {
           <div className="viewport-hud-bottom">
             <span>拖拽旋转视角 · 滚轮缩放 · 与导出包共享同一份 GLSL 着色算法</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
+              {skybox?.enabled && skybox.dualSky && (
+                <label className="hud-slider">
+                  <span>昼夜 ({daylight >= 0.5 ? '日间' : '夜间'})</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={daylight}
+                    onChange={e => setDaylight(Number(e.target.value))}
+                  />
+                </label>
+              )}
               {splitEnabled && (
                 <label className="hud-slider">
                   <span>分屏线</span>
@@ -740,6 +822,274 @@ export function App() {
                     onChange={e => updateTrail({ localPlayerOnly: e.target.checked })}
                   />
                 </label>
+              </>
+            )}
+          </div>
+
+          <div className="section">
+            <div className="section-title">
+              <span>天空盒 Pro (Skybox Pro)</span>
+              <label className="toggle-row" style={{ gap: 6 }}>
+                <span>启用</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(skybox?.enabled)}
+                  onChange={e => updateSkybox({ enabled: e.target.checked })}
+                />
+              </label>
+            </div>
+
+            {skybox?.enabled && (
+              <>
+                <div className="field">
+                  <div className="field-row">
+                    <span>天空主题</span>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={skybox.preset}
+                    onChange={e => {
+                      const val = e.target.value as SkyboxConfig['preset']
+                      if (val === 'custom' && !skybox.customFaces) return
+                      updateSkybox({ preset: val })
+                    }}
+                  >
+                    <option value="clear_day_starry_night">晴空日景 / 星空夜景</option>
+                    <option value="sunset_nebula">晚霞落日 / 紫红星云</option>
+                    <option value="cyber_aurora">赛博极光 (Cyber Aurora)</option>
+                    <option value="pastel_clouds">粉彩云海 (Pastel Clouds)</option>
+                    {skybox.customFaces && <option value="custom">自定义 6 面 PNG</option>}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label className="btn" style={{ justifyContent: 'center', cursor: 'pointer', width: '100%' }}>
+                    <Upload size={13} />
+                    导入自定义 6 面正方形 PNG
+                    <input
+                      type="file"
+                      accept="image/png"
+                      multiple
+                      style={{ display: 'none' }}
+                      onChange={e => void handleSkyboxFacesUpload(e.target.files)}
+                    />
+                  </label>
+                </div>
+
+                <label className="toggle-row">
+                  <span>单采样器昼夜双天空 (依雾色自动平滑切换)</span>
+                  <input
+                    type="checkbox"
+                    checked={skybox.dualSky}
+                    onChange={e => updateSkybox({ dualSky: e.target.checked })}
+                  />
+                </label>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>天空旋转速度</span>
+                    <span className="field-value">{skybox.rotationSpeed.toFixed(2)} rad/s</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-1.5}
+                    max={1.5}
+                    step={0.05}
+                    value={skybox.rotationSpeed}
+                    onChange={e => updateSkybox({ rotationSpeed: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>地平线融合度</span>
+                    <span className="field-value">{Math.round(skybox.horizonBlend * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={skybox.horizonBlend}
+                    onChange={e => updateSkybox({ horizonBlend: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="color-input" style={{ marginTop: 6 }}>
+                  <input
+                    type="color"
+                    value={skybox.tintColor}
+                    onChange={e => updateSkybox({ tintColor: e.target.value.toUpperCase() })}
+                  />
+                  <span>整体色调 {skybox.tintColor}</span>
+                </label>
+              </>
+            )}
+          </div>
+
+          <div className="section">
+            <div className="section-title">
+              <span>鱼线 Pro (Fishing Line Pro)</span>
+              <label className="toggle-row" style={{ gap: 6 }}>
+                <span>启用</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(fishing?.enabled)}
+                  onChange={e => updateFishing({ enabled: e.target.checked })}
+                />
+              </label>
+            </div>
+
+            {fishing?.enabled && (
+              <>
+                <div className="field">
+                  <div className="field-row">
+                    <span>鱼线配色</span>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={fishing.palette}
+                    onChange={e => updateFishing({ palette: e.target.value as FishingLineConfig['palette'] })}
+                  >
+                    <option value="solid">纯色 (Solid)</option>
+                    <option value="gradient">双色渐变 (Gradient)</option>
+                    <option value="rainbow">流动彩虹 (Rainbow)</option>
+                    <option value="breathe">脉冲呼吸 (Breathe)</option>
+                    <option value="flow">双色流光 (Flow)</option>
+                  </select>
+                </div>
+
+                {fishing.palette !== 'rainbow' && (
+                  <div className="color-row">
+                    <label className="color-input">
+                      <input
+                        type="color"
+                        value={fishing.primaryColor}
+                        onChange={e => updateFishing({ primaryColor: e.target.value.toUpperCase() })}
+                      />
+                      <span>{fishing.primaryColor}</span>
+                    </label>
+                    {fishing.palette !== 'solid' && (
+                      <label className="color-input">
+                        <input
+                          type="color"
+                          value={fishing.secondaryColor}
+                          onChange={e => updateFishing({ secondaryColor: e.target.value.toUpperCase() })}
+                        />
+                        <span>{fishing.secondaryColor}</span>
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>抛物线下垂幅度</span>
+                    <span className="field-value">{fishing.sagAmount.toFixed(2)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1.5}
+                    step={0.05}
+                    value={fishing.sagAmount}
+                    onChange={e => updateFishing({ sagAmount: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>流光速度</span>
+                    <span className="field-value">{fishing.speed.toFixed(1)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={4}
+                    step={0.1}
+                    value={fishing.speed}
+                    onChange={e => updateFishing({ speed: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>透明度</span>
+                    <span className="field-value">{Math.round(fishing.opacity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={fishing.opacity}
+                    onChange={e => updateFishing({ opacity: Number(e.target.value) })}
+                  />
+                </label>
+              </>
+            )}
+          </div>
+
+          <div className="section">
+            <div className="section-title">
+              <span>区块加载动画 (实验)</span>
+              <label className="toggle-row" style={{ gap: 6 }}>
+                <span>启用</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(chunkFade?.enabled)}
+                  onChange={e => updateChunkFade({ enabled: e.target.checked })}
+                />
+              </label>
+            </div>
+
+            {chunkFade?.enabled && (
+              <>
+                <div className="segmented">
+                  {(
+                    [
+                      ['rise', '上升浮现'],
+                      ['fade', '雾化淡入'],
+                      ['tint', '高光染色'],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      className={chunkFade.mode === mode ? 'active' : ''}
+                      onClick={() => updateChunkFade({ mode })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {chunkFade.mode === 'rise' && (
+                  <label className="field">
+                    <div className="field-row">
+                      <span>初始下沉高度</span>
+                      <span className="field-value">{chunkFade.height} 格</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={32}
+                      step={1}
+                      value={chunkFade.height}
+                      onChange={e => updateChunkFade({ height: Number(e.target.value) })}
+                    />
+                  </label>
+                )}
+
+                {chunkFade.mode === 'tint' && (
+                  <label className="color-input">
+                    <input
+                      type="color"
+                      value={chunkFade.tintColor}
+                      onChange={e => updateChunkFade({ tintColor: e.target.value.toUpperCase() })}
+                    />
+                    <span>加载高光色 {chunkFade.tintColor}</span>
+                  </label>
+                )}
               </>
             )}
           </div>

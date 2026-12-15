@@ -17,22 +17,36 @@ const trailPaths = [
   'animations/studio_walk_trail.animation.json', 'entity/player.entity.json',
   'particles/studio_walk_trail.particle.json', 'textures/particle/studio_walk_trail.png',
 ]
+const skyPaths = [
+  'materials/sky.material',
+  'shaders/glsl/studio_skybox_cubemap.fragment', 'shaders/glsl/studio_skybox_cubemap.vertex',
+  'shaders/glsl/studio_skybox_skyplane.fragment', 'shaders/glsl/studio_skybox_skyplane.vertex',
+  ...Array.from({ length: 6 }, (_, face) => `textures/environment/overworld_cubemap/cubemap_${face}.png`),
+]
+const fishingPaths = [
+  'materials/entity.material', 'materials/rngl.json',
+  'shaders/glsl/studio_fishing_line.fragment', 'shaders/glsl/studio_fishing_line.vertex',
+]
 
 describe('resource pack', () => {
   it.each(Object.entries(builtInPresets))('rebuilds %s byte-for-byte after URL sharing', async (_, preset) => {
     const pack = await compilePack(preset)
     const repeat = await compilePack(decodePreset(encodePreset(preset)))
-    expect(pack.zipBytes).toEqual(repeat.zipBytes)
+    expect(Buffer.from(pack.zipBytes).equals(repeat.zipBytes)).toBe(true)
     expect(pack.sha256).toBe(createHash('sha256').update(pack.zipBytes).digest('hex'))
     const zip = await JSZip.loadAsync(pack.zipBytes, { checkCRC32: true })
     const hasTrail = preset.modules.trail?.enabled
-    const expected = hasTrail ? [...paths, ...trailPaths].sort() : paths
+    const expected = [
+      ...paths, ...(hasTrail ? trailPaths : []),
+      ...(preset.modules.skybox?.enabled ? skyPaths : []),
+      ...(preset.modules.fishing?.enabled ? fishingPaths : []),
+    ].sort()
     expect(Object.keys(zip.files)).toEqual(expected)
     expect([...pack.files.keys()]).toEqual(expected)
     for (const path of expected) {
       const entry = zip.file(path)!
       expect(entry.date.toISOString()).toBe('2000-01-01T00:00:00.000Z')
-      expect(await entry.async('uint8array')).toEqual(pack.files.get(path))
+      expect((await entry.async('nodebuffer')).equals(pack.files.get(path)!)).toBe(true)
     }
     const manifest = JSON.parse(await zip.file('manifest.json')!.async('string'))
     expect(manifest).toEqual(pack.manifest)

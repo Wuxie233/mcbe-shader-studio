@@ -2,6 +2,9 @@ import { z } from 'zod'
 
 const opacity = z.number().min(0).max(1)
 const color = z.string().regex(/^#[a-f\d]{6}$/i)
+const palette = z.enum(['solid', 'gradient', 'rainbow', 'breathe', 'flow'])
+const pngUrl = z.string().max(22 + 4 * Math.ceil(1024 * 1024 / 3))
+  .regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/)
 
 // zod preserves explicit undefined on optional properties. Clearing an editor
 // field should produce the same JSON and pack identity as omitting it.
@@ -25,7 +28,7 @@ export const BlockSelectionConfig = z.strictObject({
   mode: z.enum(['border', 'cover', 'both']),
   borderWidthPx: z.number().min(1).max(24),
   borderSoftness: z.number().min(0).max(1),
-  palette: z.enum(['solid', 'gradient', 'rainbow', 'breathe', 'flow']),
+  palette,
   primaryColor: color,
   secondaryColor: color,
   speed: z.number().nonnegative(),
@@ -50,8 +53,7 @@ export const WalkTrailConfig = z.strictObject({
   size: z.number().min(0.1).max(0.6).default(0.24),
   fadeStart: z.number().min(0.1).max(0.9).default(0.35),
   localPlayerOnly: z.boolean().default(true),
-  customTextureDataUrl: z.string().max(22 + 4 * Math.ceil(1024 * 1024 / 3))
-    .regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/).optional(),
+  customTextureDataUrl: pngUrl.optional(),
 }).refine(c => !c.enabled || c.preset !== 'custom' || !!c.customTextureDataUrl, {
   path: ['customTextureDataUrl'], message: '自定义足迹需要 PNG 贴图',
 }).transform(omitUndefined)
@@ -61,6 +63,53 @@ export function defaultWalkTrailConfig(): WalkTrailConfig {
   return WalkTrailConfig.parse({})
 }
 
+// Face order follows the engine's cubemap_0 through cubemap_5 slots.
+const faces = z.tuple([pngUrl, pngUrl, pngUrl, pngUrl, pngUrl, pngUrl])
+export const SkyboxConfig = z.strictObject({
+  enabled: z.boolean().default(true),
+  preset: z.enum(['clear_day_starry_night', 'sunset_nebula', 'cyber_aurora', 'pastel_clouds', 'custom'])
+    .default('clear_day_starry_night'),
+  dualSky: z.boolean().default(true),
+  rotationSpeed: z.number().min(-2).max(2).default(0.15),
+  tintColor: color.default('#FFFFFF'),
+  horizonBlend: opacity.default(0.35),
+  customFaces: z.strictObject({ day: faces, night: faces.optional() }).transform(omitUndefined).optional(),
+}).refine(c => !c.enabled || c.preset !== 'custom' || !!c.customFaces, {
+  path: ['customFaces'], message: '自定义天空需要六张日间 PNG 贴图',
+}).transform(omitUndefined)
+export type SkyboxConfig = z.infer<typeof SkyboxConfig>
+
+export function defaultSkyboxConfig(): SkyboxConfig {
+  return SkyboxConfig.parse({})
+}
+
+export const FishingLineConfig = z.strictObject({
+  enabled: z.boolean().default(true),
+  palette: palette.default('flow'),
+  primaryColor: color.default('#00FFEC'),
+  secondaryColor: color.default('#C465FF'),
+  speed: z.number().nonnegative().default(1),
+  sagAmount: z.number().min(0).max(1.5).default(0.35),
+  opacity: opacity.default(1),
+})
+export type FishingLineConfig = z.infer<typeof FishingLineConfig>
+
+export function defaultFishingLineConfig(): FishingLineConfig {
+  return FishingLineConfig.parse({})
+}
+
+export const ChunkFadeConfig = z.strictObject({
+  enabled: z.boolean().default(false),
+  mode: z.enum(['rise', 'fade', 'tint']).default('rise'),
+  height: z.number().min(0).max(32).default(10),
+  tintColor: color.default('#57DFFF'),
+})
+export type ChunkFadeConfig = z.infer<typeof ChunkFadeConfig>
+
+export function defaultChunkFadeConfig(): ChunkFadeConfig {
+  return ChunkFadeConfig.parse({})
+}
+
 export const StudioPreset = z.strictObject({
   version: z.literal(1),
   target: z.enum(['netease-3.10-gl', 'intl-1.18.12-gl']),
@@ -68,6 +117,9 @@ export const StudioPreset = z.strictObject({
   modules: z.object({
     selection: BlockSelectionConfig,
     trail: WalkTrailConfig.optional(),
+    skybox: SkyboxConfig.optional(),
+    fishing: FishingLineConfig.optional(),
+    chunkFade: ChunkFadeConfig.optional(),
   }).catchall(z.record(z.string(), z.json())).transform(omitUndefined),
 })
 export type StudioPreset = z.infer<typeof StudioPreset>
@@ -117,6 +169,20 @@ export const builtInPresets = {
     modules: {
       selection: { ...base, mode: 'cover', primaryColor: '#00FFEC', coverOpacity: 0.45, overlayPattern: 'grid' },
       trail: defaultWalkTrailConfig(),
+    },
+  }),
+  'all-in-one-pvp': StudioPreset.parse({
+    version: 1, target: 'netease-3.10-gl',
+    pack: { name: 'All-in-One PvP', description: '青紫流光选框与鱼线、紫晶足迹和昼夜极光天空' },
+    modules: {
+      selection: {
+        ...base, mode: 'both', palette: 'flow', primaryColor: '#00FFEC', secondaryColor: '#C465FF',
+        borderWidthPx: 4, overlayPattern: 'corner_brackets',
+      },
+      trail: { preset: 'amethyst' },
+      skybox: { preset: 'cyber_aurora' },
+      fishing: defaultFishingLineConfig(),
+      chunkFade: defaultChunkFadeConfig(),
     },
   }),
 }

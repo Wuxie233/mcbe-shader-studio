@@ -35,6 +35,9 @@ importers:
       '@studio/selection':
         specifier: workspace:*
         version: link:../../packages/modules/selection
+      '@studio/skybox':
+        specifier: workspace:*
+        version: link:../../packages/modules/skybox
       '@studio/trail':
         specifier: workspace:*
         version: link:../../packages/modules/trail
@@ -72,6 +75,12 @@ importers:
       '@noble/hashes':
         specifier: 1.8.0
         version: 1.8.0
+      '@studio/chunk':
+        specifier: workspace:*
+        version: link:../modules/chunk
+      '@studio/fishing':
+        specifier: workspace:*
+        version: link:../modules/fishing
       '@studio/glsl':
         specifier: workspace:*
         version: link:../glsl
@@ -81,6 +90,12 @@ importers:
       '@studio/selection':
         specifier: workspace:*
         version: link:../modules/selection
+      '@studio/skybox':
+        specifier: workspace:*
+        version: link:../modules/skybox
+      '@studio/trail':
+        specifier: workspace:*
+        version: link:../modules/trail
       jsonc-parser:
         specifier: 3.3.1
         version: 3.3.1
@@ -94,7 +109,34 @@ importers:
         specifier: workspace:*
         version: link:../schema
 
+  packages/modules/chunk:
+    dependencies:
+      '@studio/glsl':
+        specifier: workspace:*
+        version: link:../../glsl
+      '@studio/schema':
+        specifier: workspace:*
+        version: link:../../schema
+
+  packages/modules/fishing:
+    dependencies:
+      '@studio/glsl':
+        specifier: workspace:*
+        version: link:../../glsl
+      '@studio/schema':
+        specifier: workspace:*
+        version: link:../../schema
+
   packages/modules/selection:
+    dependencies:
+      '@studio/glsl':
+        specifier: workspace:*
+        version: link:../../glsl
+      '@studio/schema':
+        specifier: workspace:*
+        version: link:../../schema
+
+  packages/modules/skybox:
     dependencies:
       '@studio/glsl':
         specifier: workspace:*

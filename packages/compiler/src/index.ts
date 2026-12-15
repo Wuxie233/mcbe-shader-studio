@@ -3,7 +3,10 @@ import { bytesToHex } from '@noble/hashes/utils'
 import JSZip from 'jszip'
 import { canonicalJson, StudioPreset } from '@studio/schema'
 import { selectionModule } from '@studio/selection'
-import { trailModule } from '../../modules/trail/src'
+import { trailModule } from '@studio/trail'
+import { skyboxModule } from '@studio/skybox'
+import { fishingModule } from '@studio/fishing'
+import { chunkFadeModule } from '@studio/chunk'
 import type { BaseEntities } from './entity'
 import { version } from '../package.json'
 import type { StudioModule } from './ir'
@@ -42,7 +45,7 @@ async function zipFiles(files: ReadonlyMap<string, Uint8Array>) {
 export async function compilePack(input: StudioPreset, options: CompileOptions = {}) {
   const preset = StudioPreset.parse(input)
   const profile = profileFor(preset.target)
-  const registry = options.modules ?? [selectionModule, trailModule]
+  const registry = options.modules ?? [selectionModule, trailModule, skyboxModule, fishingModule, chunkFadeModule]
   const modules = Object.keys(preset.modules).sort().map(id => {
     const matches = registry.filter(module => module.id === id)
     if (matches.length !== 1) throw new Error('Unknown or duplicate module ' + id)
@@ -51,7 +54,11 @@ export async function compilePack(input: StudioPreset, options: CompileOptions =
   })
 
   const fs = new VirtualFileSystem()
-  emitResources(fs, profile, modules.flatMap(module => module.patches(preset)), options.baseEntities)
+  const patches = modules.flatMap(module => module.patches(preset))
+  emitResources(fs, profile, preset, patches, options.baseEntities)
+  if (preset.modules.chunkFade?.enabled) {
+    profile.warnings.push('实验性区块过渡已启用，仅影响不透明地形。')
+  }
   const trail = preset.modules.trail
   const localTrail = trail?.enabled && trail.localPlayerOnly
   const legacy = preset.target === 'intl-1.18.12-gl'

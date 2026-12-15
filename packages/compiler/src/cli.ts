@@ -1,6 +1,6 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { builtInPresets } from '@studio/schema'
+import { builtInPresets, trailPaths } from '@studio/schema'
 import { compilePack } from './index'
 
 async function main(args: string[]) {
@@ -16,7 +16,7 @@ async function main(args: string[]) {
     ? builtInPresets[input as keyof typeof builtInPresets]
     : JSON.parse(await readFile(input, 'utf8'))
   const result = await compilePack(preset, {
-    baseEntities: basePath ? { 'entity/player.entity.json': await readFile(basePath, 'utf8') } : undefined,
+    baseEntities: basePath ? { [trailPaths.entity]: await readFile(basePath, 'utf8') } : undefined,
   })
   await mkdir(dirname(output), { recursive: true })
   await writeFile(output, result.zipBytes)

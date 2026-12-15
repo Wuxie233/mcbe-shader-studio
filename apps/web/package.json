@@ -15,6 +15,7 @@
     "@studio/glsl": "workspace:*",
     "@studio/schema": "workspace:*",
     "@studio/selection": "workspace:*",
+    "@studio/skybox": "workspace:*",
     "@studio/trail": "workspace:*",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",

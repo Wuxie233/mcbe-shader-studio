@@ -1,10 +1,15 @@
 import { validateShaderPair } from '@studio/glsl'
-import { canonicalJson, trailDocuments, trailPaths, validatePng } from '@studio/schema'
+import {
+  canonicalJson, pngDimensions, trailDocuments, trailPaths, validatePng, validateSkyboxPng, type StudioPreset,
+} from '@studio/schema'
+import { skyboxShaders } from '@studio/skybox'
+import { fishingFragment, fishingVertex } from '@studio/fishing'
+import { chunkFragment, chunkVertex } from '@studio/chunk'
 import { mergePlayer, minimalPlayer, type BaseEntities } from './entity'
 import { boxVertex, overlayVertex } from '@studio/selection'
 import type { MaterialPatch, Patch } from './ir'
 import { mergeMaterial } from './material'
-import type { profileFor } from './profile'
+import type { MaterialPath, profileFor } from './profile'
 
 export class VirtualFileSystem {
   private readonly paths = new Map<string, string>()
@@ -28,51 +33,86 @@ export class VirtualFileSystem {
 }
 
 const uiPath = 'materials/ui3D.material'
-const shaderPath = /^shaders\/glsl\/studio_selection_(box|overlay)\.(vertex|fragment)$/
+const cubemapPath = /^textures\/environment\/overworld_cubemap\/cubemap_[0-5]\.png$/
 
-// Explicit write surface. No raw states, depth/stencil settings, custom parents,
-// scripts, behavior JSON or unreviewed variants can enter the material table.
-function checkMaterial({ path, node, changes }: MaterialPatch) {
-  const box = node === 'selection_box'
-  if (path !== uiPath || (!box && !/^selection_overlay_(?:alpha|opaque|level|double_sided|block_entity)$/.test(node))) {
-    throw new Error('Forbidden material target ' + path + ':' + node)
+type Program = {
+  path: MaterialPath
+  name: string
+  vertex: string
+  fragment?: string
+}
+
+// Pin both stages of each new program. Syntax checks alone cannot rule out
+// a modified view-space Z or a terrain fragment that discards opaque pixels.
+function allowedPrograms({ modules, target }: StudioPreset, faceSize: number) {
+  const programs = new Map<string, Program>()
+  programs.set('selection_box', { path: uiPath, name: 'studio_selection_box', vertex: boxVertex })
+  for (const suffix of ['alpha', 'opaque', 'level', 'double_sided', 'block_entity']) {
+    programs.set('selection_overlay_' + suffix, { path: uiPath, name: 'studio_selection_overlay', vertex: overlayVertex })
   }
-  const prefix = 'shaders/studio_selection_' + (box ? 'box' : 'overlay')
+  const { skybox, fishing, chunkFade } = modules
+  if (skybox?.enabled) {
+    const sky = skyboxShaders(skybox, faceSize, target)
+    for (const node of ['cubemap', 'skyplane'] as const) {
+      programs.set(node, { path: 'materials/sky.material', name: 'studio_skybox_' + node, ...sky[node] })
+    }
+  }
+  if (fishing?.enabled) {
+    programs.set('entity_flat_color_line', {
+      path: 'materials/entity.material', name: 'studio_fishing_line',
+      vertex: fishingVertex(fishing), fragment: fishingFragment(fishing),
+    })
+  }
+  if (chunkFade?.enabled) {
+    programs.set('terrain_opaque', {
+      path: 'materials/terrain.material', name: 'studio_chunk_fade',
+      vertex: chunkVertex(chunkFade), fragment: chunkFragment(chunkFade),
+    })
+  }
+  return programs
+}
+
+// Only selection overlays have editable blend factors. The profile owns all
+// other state, including depth, variants and the inherited material names.
+function checkMaterial({ path, node, changes }: MaterialPatch, programs: Map<string, Program>) {
+  const program = programs.get(node)
+  if (!program || path !== program.path) throw new Error('Forbidden material target ' + path + ':' + node)
+  const overlay = program.name === 'studio_selection_overlay'
+  const prefix = 'shaders/' + program.name
   for (const [key, value] of Object.entries(changes)) {
     if (key === 'vertexShader' && value === prefix + '.vertex') continue
     if (key === 'fragmentShader' && value === prefix + '.fragment') continue
-    if (!box && key === 'blendSrc' && (value === 'SourceAlpha' || value === 'DestColor')) continue
-    if (!box && key === 'blendDst' && (value === 'OneMinusSrcAlpha' || value === 'One' || value === 'Zero')) continue
+    if (overlay && key === 'blendSrc' && (value === 'SourceAlpha' || value === 'DestColor')) continue
+    if (overlay && key === 'blendDst' && (value === 'OneMinusSrcAlpha' || value === 'One' || value === 'Zero')) continue
     if (node === 'selection_overlay_opaque' && key === '+defines' &&
         Array.isArray(value) && value.length === 1 && value[0] === 'STUDIO_OPAQUE') continue
     throw new Error('Forbidden material edit ' + node + '.' + key)
   }
+  if (!Object.hasOwn(changes, 'vertexShader') || !Object.hasOwn(changes, 'fragmentShader')) {
+    throw new Error('Missing shader reference')
+  }
+  return program
 }
 
 export function emitResources(
-  fs: VirtualFileSystem, profile: ReturnType<typeof profileFor>, patches: readonly Patch[], bases: BaseEntities = {},
+  fs: VirtualFileSystem, profile: ReturnType<typeof profileFor>, preset: StudioPreset,
+  patches: readonly Patch[], bases: BaseEntities = {},
 ) {
   const materials: MaterialPatch[] = []
   const shaders = new Map<string, string>()
   let player = bases[trailPaths.entity]
   const resources = new Set<string>()
+  let faceSize = 0, faceCount = 0
   for (const patch of patches) {
     switch (patch.kind) {
-      case 'shader': {
-        const match = shaderPath.exec(patch.path)
-        if (!match || /x[_-]?ray|(?:^|[^a-z0-9])esp(?:[^a-z0-9]|$)|DisableDepthTest/i.test(patch.source)) {
+      case 'shader':
+        if (/x[_-]?ray|(?:^|[^a-z0-9])esp(?:[^a-z0-9]|$)|DisableDepthTest/i.test(patch.source)) {
           throw new Error('Forbidden shader patch ' + patch.path)
         }
-        // A syntactically valid projection could still use a modified view-space Z.
-        if (match[2] === 'vertex' && patch.source !== (match[1] === 'box' ? boxVertex : overlayVertex)) {
-          throw new Error('Forbidden selection vertex program')
-        }
-        fs.write(patch.path, patch.source)
+        if (shaders.has(patch.path)) throw new Error('Duplicate shader ' + patch.path)
         shaders.set(patch.path, patch.source)
         break
-      }
       case 'material':
-        checkMaterial(patch)
         materials.push(patch)
         break
       case 'entity': {
@@ -104,9 +144,20 @@ export function emitResources(
         fs.write(patch.path, canonicalJson(patch.data))
         break
       case 'texture':
-        if (patch.path !== trailPaths.texture) throw new Error('Unsupported texture path ' + patch.path)
-        validatePng(patch.bytes)
-        resources.add(patch.path)
+        if (patch.path === trailPaths.texture) {
+          validatePng(patch.bytes)
+          resources.add(patch.path)
+        } else if (preset.modules.skybox?.enabled && cubemapPath.test(patch.path)) {
+          validateSkyboxPng(patch.bytes)
+          const [width, height] = pngDimensions(patch.bytes)
+          faceSize ||= width
+          if (width !== faceSize || height !== width * (preset.modules.skybox.dualSky ? 2 : 1)) {
+            throw new Error('Mismatched skybox dimensions')
+          }
+          faceCount++
+        } else {
+          throw new Error('Unsupported texture path ' + patch.path)
+        }
         fs.write(patch.path, patch.bytes)
         break
       default:
@@ -119,26 +170,55 @@ export function emitResources(
     }
     fs.write(trailPaths.entity, JSON.stringify(player))
   }
+  if (preset.modules.skybox?.enabled && faceCount !== 6) throw new Error('Missing skybox face')
+
+  const programs = allowedPrograms(preset, faceSize)
+  const groups = new Map<MaterialPath, MaterialPatch[]>()
   const used = new Set<string>()
-  const document = mergeMaterial({ materials: profile.materials }, materials)
-  const stage = (ref: string) => {
-    const path = ref.replace(/^shaders\//, 'shaders/glsl/')
-    const source = shaders.get(path)
-    if (!source) throw new Error('Missing shader ' + path)
-    used.add(ref)
-    return source
-  }
-  for (const { changes: { vertexShader, fragmentShader } } of materials) {
-    if (typeof vertexShader !== 'string' || typeof fragmentShader !== 'string') {
-      throw new Error('Missing shader reference')
+  for (const patch of materials) {
+    const program = checkMaterial(patch, programs)
+    const group = groups.get(program.path) ?? []
+    group.push(patch)
+    groups.set(program.path, group)
+    if (used.has(program.name)) continue
+    const stem = 'shaders/glsl/' + program.name
+    const vertex = shaders.get(stem + '.vertex')
+    const fragment = shaders.get(stem + '.fragment')
+    if (!vertex || !fragment) throw new Error('Missing shader for ' + stem)
+    if (vertex !== program.vertex) throw new Error('Forbidden vertex program ' + stem)
+    if (program.fragment !== undefined && fragment !== program.fragment) {
+      throw new Error('Forbidden fragment program ' + stem)
     }
-    if (used.has(vertexShader) && used.has(fragmentShader)) continue
-    validateShaderPair(stage(vertexShader), stage(fragmentShader))
+    validateShaderPair(vertex, fragment)
+    fs.write(stem + '.vertex', vertex)
+    fs.write(stem + '.fragment', fragment)
+    used.add(program.name)
   }
-  if (used.size !== shaders.size) throw new Error('Unreferenced shader patch')
-  if (materials.length) {
-    // Preserve profile order (parents first), including the variant array order.
-    fs.write(uiPath, JSON.stringify(document, null, 2))
-    fs.write('materials/common.json', JSON.stringify([{ path: uiPath }]))
+  if (used.size * 2 !== shaders.size) throw new Error('Forbidden or unreferenced shader patch')
+  for (const [node, program] of programs) {
+    if (program.path !== uiPath && !used.has(program.name)) throw new Error('Missing material node ' + node)
+  }
+
+  // Sort files, but retain parent-before-child ordering inside each profile.
+  const paths = [...groups.keys()].sort()
+  const commonPaths: string[] = []
+  for (const path of paths) {
+    const document = mergeMaterial({ materials: profile.materials[path] }, groups.get(path)!)
+    if (path === 'materials/sky.material') {
+      // MCBE sky.material uses legacy flat root without {"materials":{"version":...}} wrapper.
+      const { version: _version, ...flat } = document.materials as Record<string, unknown>
+      fs.write(path, JSON.stringify(flat, null, 2))
+      commonPaths.push(path)
+    } else {
+      fs.write(path, JSON.stringify(document, null, 2))
+      if (path === uiPath) commonPaths.push(path)
+    }
+  }
+  if (commonPaths.length) {
+    fs.write('materials/common.json', JSON.stringify(commonPaths.map(path => ({ path }))))
+  }
+  if (groups.has('materials/entity.material')) {
+    // NetEase registers entity materials separately in the RNGL pass, never inside common.json.
+    fs.write('materials/rngl.json', JSON.stringify([{ path: 'materials/entity.material' }]))
   }
 }

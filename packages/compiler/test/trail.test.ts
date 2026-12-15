@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { builtInPresets } from '@studio/schema'
 import { selectionModule } from '@studio/selection'
 import { compilePack, type Patch } from '../src'
-import { trailModule } from '../../modules/trail/src'
+import { trailModule } from '@studio/trail'
 
 const player = 'entity/player.entity.json'
 const demo = builtInPresets['diamond-trail-pro']

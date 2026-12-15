@@ -15,6 +15,10 @@
     "@studio/schema": "workspace:*",
     "@studio/glsl": "workspace:*",
     "@studio/selection": "workspace:*",
+    "@studio/trail": "workspace:*",
+    "@studio/skybox": "workspace:*",
+    "@studio/fishing": "workspace:*",
+    "@studio/chunk": "workspace:*",
     "jszip": "3.10.1",
     "jsonc-parser": "3.3.1",
     "@noble/hashes": "1.8.0"

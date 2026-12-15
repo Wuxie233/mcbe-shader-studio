@@ -1,0 +1,18 @@
+{
+  "name": "mcbe-shader-studio",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.2",
+  "scripts": {
+    "dev": "pnpm --filter @studio/web dev",
+    "build": "pnpm --filter @studio/web build",
+    "test": "vitest run",
+    "compile:pack": "tsx packages/compiler/src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3",
+    "vitest": "4.0.18"
+  }
+}

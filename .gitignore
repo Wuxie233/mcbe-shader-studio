@@ -5,3 +5,6 @@ __pycache__/
 /_baseline_manifest.json
 /resource_packs/
 /shaders/
+node_modules/
+dist/
+.npmrc

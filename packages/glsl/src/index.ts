@@ -1,4 +1,4 @@
-export { palette, faceCoordFromPosition, borderMask } from './effects'
+export { palette, rgb, faceCoordFromPosition, orientedFaceCoordFromPosition, borderMask } from './effects'
 export { validateShaderPair } from './validate'
 
 type ShaderTemplate = {

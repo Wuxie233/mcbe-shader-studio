@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
-import { borderMask, faceCoordFromPosition, palette } from '@studio/glsl'
-import type { BlockSelectionConfig } from '@studio/schema'
+import { borderMask, faceCoordFromPosition, orientedFaceCoordFromPosition, palette } from '@studio/glsl'
+import { overlayPattern } from '@studio/selection'
+import { trailTexture } from '@studio/trail'
+import type { BlockSelectionConfig, WalkTrailConfig } from '@studio/schema'
 import {
   createCrackTexture,
   createDirtTexture,
@@ -16,6 +18,8 @@ export type TestBlockKind = 'grass' | 'stone' | 'leaves' | 'slab'
 
 interface PreviewCanvasProps {
   config: BlockSelectionConfig
+  trail?: WalkTrailConfig
+  walking: boolean
   blockKind: TestBlockKind
   crackStage: number
   paused: boolean
@@ -28,9 +32,12 @@ function buildSelectionMaterial(
   cutoutTexture: THREE.Texture | null,
 ): THREE.ShaderMaterial {
   const border = config.mode !== 'cover'
-  const cover = config.mode === 'border' ? 0 : config.coverOpacity
+  const rawPattern = overlayPattern(config)
+  const pattern = rawPattern ? rawPattern.replace(/\$(\w+)/g, 'studio_selection_$1') : ''
+  const cover = config.mode === 'border' && !pattern ? 0 : config.coverOpacity
   const blend = config.mode === 'border' ? 'alpha' : config.coverBlend
   const useCutout = cutoutTexture !== null
+  const needsFace = border || !!pattern
 
   const vertexShader = `
     varying vec3 vPos;
@@ -52,23 +59,34 @@ function buildSelectionMaterial(
     `
     : ''
 
+  const composite = pattern
+    ? `
+      vec4 pixel = studio_selection_pattern(face, col);
+      float fill = (1.0 - borderVal) * ${cover.toFixed(4)} * pixel.a;
+      float alpha = borderVal + fill;
+      if (alpha > 0.0) col = mix(col, pixel.rgb, fill / alpha);
+    `
+    : `float alpha = borderVal + (1.0 - borderVal) * ${cover.toFixed(4)};`
+
   const fragmentShader = `
     uniform float uTime;
     ${useCutout ? 'uniform sampler2D uCutoutTex;' : ''}
     varying vec3 vPos;
     varying vec2 vUv;
     ${palette(config)}
-    ${border ? faceCoordFromPosition + '\n' + borderMask : ''}
+    ${needsFace ? (pattern ? orientedFaceCoordFromPosition : faceCoordFromPosition) : ''}
+    ${border ? borderMask : ''}
+    ${pattern}
     void main() {
+      ${needsFace ? 'vec2 face = studio_faceCoordFromPosition(vPos);' : ''}
       ${border
-        ? `vec2 face = studio_faceCoordFromPosition(vPos);
-      float edge = studio_borderMask(face, ${config.borderWidthPx.toFixed(4)}, ${config.borderSoftness.toFixed(4)});
+        ? `float edge = studio_borderMask(face, ${config.borderWidthPx.toFixed(4)}, ${config.borderSoftness.toFixed(4)});
       ${cutoutBlock}
       float borderVal = edge * ${config.borderOpacity.toFixed(4)};`
         : 'float borderVal = 0.0;'}
       ${useCutout ? 'if (texture2D(uCutoutTex, vUv).a < 0.5) discard;' : ''}
       vec3 col = studio_palette(vPos, uTime);
-      float alpha = borderVal + (1.0 - borderVal) * ${cover.toFixed(4)};
+      ${composite}
       ${blend === 'multiply'
         ? 'gl_FragColor = vec4(mix(vec3(1.0), col, alpha), 1.0);'
         : 'gl_FragColor = vec4(col, alpha);'}
@@ -103,6 +121,8 @@ function buildSelectionMaterial(
 
 export function PreviewCanvas({
   config,
+  trail,
+  walking,
   blockKind,
   crackStage,
   paused,
@@ -110,14 +130,17 @@ export function PreviewCanvas({
   splitRatio,
 }: PreviewCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
-  const stateRef = useRef({ config, blockKind, crackStage, paused, splitEnabled, splitRatio })
-  stateRef.current = { config, blockKind, crackStage, paused, splitEnabled, splitRatio }
+  const stateRef = useRef({ config, trail, walking, blockKind, crackStage, paused, splitEnabled, splitRatio })
+  stateRef.current = { config, trail, walking, blockKind, crackStage, paused, splitEnabled, splitRatio }
 
   const overlayMatRef = useRef<THREE.ShaderMaterial | null>(null)
   const blockMeshRef = useRef<THREE.Mesh | null>(null)
   const overlayMeshRef = useRef<THREE.Mesh | null>(null)
   const vanillaOverlayMeshRef = useRef<THREE.Mesh | null>(null)
   const crackMeshRef = useRef<THREE.Mesh | null>(null)
+  const trailTextureRef = useRef<THREE.Texture | null>(null)
+  const trailGroupRef = useRef<THREE.Group | null>(null)
+  const walkerGroupRef = useRef<THREE.Group | null>(null)
   const texturesRef = useRef<{
     grassTop: THREE.CanvasTexture
     grassSide: THREE.CanvasTexture
@@ -205,6 +228,42 @@ export function PreviewCanvas({
     group.add(crackMesh)
     crackMeshRef.current = crackMesh
 
+    // Walk Trail Pro preview rig: stylized walker + world-space particle container
+    const walkerGroup = new THREE.Group()
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x38bdf8 })
+    const headMat = new THREE.MeshLambertMaterial({ color: 0xfde68a })
+    const legMat = new THREE.MeshLambertMaterial({ color: 0x1e293b })
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.34, 0.11), legMat)
+    legL.position.set(-0.07, 0.17, 0)
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.34, 0.11), legMat)
+    legR.position.set(0.07, 0.17, 0)
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.12), bodyMat)
+    torso.position.set(0, 0.51, 0)
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), headMat)
+    head.position.set(0, 0.79, 0)
+    walkerGroup.add(legL, legR, torso, head)
+    walkerGroup.position.set(1.65, -0.5, 0)
+    walkerGroup.visible = false
+    scene.add(walkerGroup)
+    walkerGroupRef.current = walkerGroup
+
+    const trailGroup = new THREE.Group()
+    scene.add(trailGroup)
+    trailGroupRef.current = trailGroup
+
+    type ActiveParticle = {
+      mesh: THREE.Object3D
+      material: THREE.SpriteMaterial | THREE.MeshBasicMaterial
+      age: number
+      lifetime: number
+      fadeStart: number
+    }
+    const activeParticles: ActiveParticle[] = []
+    let walkAngle = 0
+    let walkDistAccum = 0
+    const walkRadius = 1.65
+    const walkSpeed = 2.6
+
     let yaw = 0.68
     let pitch = 0.44
     let distance = 2.65
@@ -268,10 +327,98 @@ export function PreviewCanvas({
       raf = requestAnimationFrame(renderFrame)
       const dt = Math.min(0.1, (now - prev) / 1000)
       prev = now
-      const { paused: isPaused, splitEnabled: isSplit, splitRatio: ratio, config: cfg } = stateRef.current
+      const {
+        paused: isPaused,
+        splitEnabled: isSplit,
+        splitRatio: ratio,
+        config: cfg,
+        trail: trailCfg,
+        walking: isWalking,
+      } = stateRef.current
       if (!isPaused) simTime += dt
       if (overlayMatRef.current) {
         overlayMatRef.current.uniforms.uTime.value = simTime
+      }
+
+      // Walk Trail Pro simulation (world-space particles + stop-to-fade)
+      const trailActive = Boolean(trailCfg?.enabled)
+      walkerGroup.visible = trailActive
+      if (trailActive && trailCfg) {
+        if (!isPaused && isWalking) {
+          const stepDist = walkSpeed * dt
+          walkAngle += stepDist / walkRadius
+          walkDistAccum += stepDist
+          const swing = Math.sin(walkAngle * 8) * 0.55
+          legL.rotation.x = swing
+          legR.rotation.x = -swing
+          const wx = Math.cos(walkAngle) * walkRadius
+          const wz = Math.sin(walkAngle) * walkRadius
+          walkerGroup.position.set(wx, -0.5, wz)
+          walkerGroup.rotation.y = -walkAngle
+
+          if (walkDistAccum >= trailCfg.stepDistance && trailTextureRef.current) {
+            walkDistAccum %= trailCfg.stepDistance
+            const texMap = trailTextureRef.current
+            const pSize = trailCfg.size * 1.45
+            if (trailCfg.style === 'flat_tile') {
+              const pMat = new THREE.MeshBasicMaterial({
+                map: texMap,
+                transparent: true,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+              })
+              const pMesh = new THREE.Mesh(new THREE.PlaneGeometry(pSize, pSize), pMat)
+              pMesh.rotation.x = -Math.PI / 2
+              pMesh.position.set(wx, -0.485, wz)
+              trailGroup.add(pMesh)
+              activeParticles.push({
+                mesh: pMesh,
+                material: pMat,
+                age: 0,
+                lifetime: trailCfg.lifetimeSec,
+                fadeStart: trailCfg.fadeStart,
+              })
+            } else {
+              const pMat = new THREE.SpriteMaterial({
+                map: texMap,
+                transparent: true,
+                depthWrite: false,
+              })
+              const sprite = new THREE.Sprite(pMat)
+              sprite.scale.set(pSize, pSize, 1)
+              sprite.position.set(wx, -0.5 + pSize * 0.52, wz)
+              trailGroup.add(sprite)
+              activeParticles.push({
+                mesh: sprite,
+                material: pMat,
+                age: 0,
+                lifetime: trailCfg.lifetimeSec,
+                fadeStart: trailCfg.fadeStart,
+              })
+            }
+          }
+        } else if (!isWalking) {
+          legL.rotation.x = 0
+          legR.rotation.x = 0
+        }
+      }
+
+      if (!isPaused) {
+        for (let i = activeParticles.length - 1; i >= 0; i--) {
+          const p = activeParticles[i]
+          p.age += dt
+          if (p.age >= p.lifetime || !trailActive) {
+            trailGroup.remove(p.mesh)
+            if (p.mesh instanceof THREE.Mesh) p.mesh.geometry.dispose()
+            p.material.dispose()
+            activeParticles.splice(i, 1)
+            continue
+          }
+          const norm = p.age / p.lifetime
+          const span = Math.max(0.001, 1 - p.fadeStart)
+          const t = Math.max(0, Math.min(1, (norm - p.fadeStart) / span))
+          p.material.opacity = 1 - t
+        }
       }
 
       const w = host.clientWidth
@@ -309,10 +456,45 @@ export function PreviewCanvas({
       host.removeEventListener('pointermove', onPointerMove)
       host.removeEventListener('pointerup', onPointerUp)
       host.removeEventListener('wheel', onWheel)
+      for (const p of activeParticles) {
+        trailGroup.remove(p.mesh)
+        if (p.mesh instanceof THREE.Mesh) p.mesh.geometry.dispose()
+        p.material.dispose()
+      }
       renderer.dispose()
       if (renderer.domElement.parentNode === host) host.removeChild(renderer.domElement)
     }
   }, [])
+
+  // Sync Walk Trail texture from real @studio/trail PNG bytes
+  useEffect(() => {
+    if (!trail?.enabled) return
+    let revoked = false
+    try {
+      const bytes = trailTexture(trail)
+      const blob = new Blob([bytes.slice().buffer], { type: 'image/png' })
+      const url = URL.createObjectURL(blob)
+      const img = new Image()
+      img.onload = () => {
+        URL.revokeObjectURL(url)
+        if (revoked) return
+        const nextTex = new THREE.Texture(img)
+        nextTex.magFilter = THREE.NearestFilter
+        nextTex.minFilter = THREE.NearestFilter
+        nextTex.colorSpace = THREE.SRGBColorSpace
+        nextTex.needsUpdate = true
+        if (trailTextureRef.current) trailTextureRef.current.dispose()
+        trailTextureRef.current = nextTex
+      }
+      img.onerror = () => URL.revokeObjectURL(url)
+      img.src = url
+    } catch {
+      // Ignore malformed custom PNG during intermediate state
+    }
+    return () => {
+      revoked = true
+    }
+  }, [trail?.enabled, trail?.preset, trail?.style, trail?.customTextureDataUrl])
 
   // Sync block geometry & textures
   useEffect(() => {

@@ -32,6 +32,12 @@ importers:
       '@studio/schema':
         specifier: workspace:*
         version: link:../../packages/schema
+      '@studio/selection':
+        specifier: workspace:*
+        version: link:../../packages/modules/selection
+      '@studio/trail':
+        specifier: workspace:*
+        version: link:../../packages/modules/trail
       lucide-react:
         specifier: ^0.511.0
         version: 0.511.0(react@19.3.1)
@@ -96,6 +102,8 @@ importers:
       '@studio/schema':
         specifier: workspace:*
         version: link:../../schema
+
+  packages/modules/trail: {}
 
   packages/schema:
     dependencies:

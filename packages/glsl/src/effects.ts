@@ -1,6 +1,6 @@
 import type { BlockSelectionConfig } from '@studio/schema'
 
-function rgb(hex: string) {
+export function rgb(hex: string) {
   if (!/^#[\da-f]{6}$/i.test(hex)) throw new Error('Expected #RRGGBB')
   return 'vec3(' + hex.slice(1).match(/../g)!.map(c => (parseInt(c, 16) / 255).toFixed(7)).join(', ') + ')'
 }
@@ -37,6 +37,21 @@ ${derivativeGuard}
     if (normalWeight.x >= max(normalWeight.y, normalWeight.z)) return p.yz;
     if (normalWeight.y >= normalWeight.z) return p.xz;
     return p.xy;
+}`
+
+// Artwork needs +Y up on vertical faces and a consistent handedness.
+// Without screen derivatives use a fixed orientation for each pair of faces.
+export const orientedFaceCoordFromPosition = `vec2 studio_faceCoordFromPosition(vec3 p) {
+${derivativeGuard}
+    vec3 normal = cross(dFdx(p), dFdy(p));
+    vec3 weight = abs(normal);
+#else
+    vec3 normal = vec3(1.0);
+    vec3 weight = abs(fract(p) - 0.5);
+#endif
+    if (weight.x >= max(weight.y, weight.z)) return vec2(normal.x < 0.0 ? p.z : -p.z, p.y);
+    if (weight.y >= weight.z) return vec2(p.x, normal.y < 0.0 ? p.z : -p.z);
+    return vec2(normal.z < 0.0 ? -p.x : p.x, p.y);
 }`
 
 export const borderMask = `float studio_borderMask(vec2 p, float widthPx, float softness) {

@@ -1,5 +1,8 @@
-import { borderMask, faceCoordFromPosition, palette, synthesizeShader } from '@studio/glsl'
+import {
+  borderMask, faceCoordFromPosition, orientedFaceCoordFromPosition, palette, synthesizeShader,
+} from '@studio/glsl'
 import type { BlockSelectionConfig } from '@studio/schema'
+import { overlayPattern } from './pattern'
 
 const namespace = 'selection'
 const localPosition = 'varying highp vec3 $position;'
@@ -120,13 +123,25 @@ const cutoutEdge = `#ifndef STUDIO_OPAQUE
 
 export function overlayFragment(config: BlockSelectionConfig, blend: BlockSelectionConfig['coverBlend']) {
   const border = config.mode !== 'cover'
-  const cover = config.mode === 'border' ? 0 : config.coverOpacity
+  const pattern = overlayPattern(config)
+  const cover = config.mode === 'border' && !pattern ? 0 : config.coverOpacity
+  const needsFace = border || !!pattern
+  const projection = pattern ? orientedFaceCoordFromPosition : faceCoordFromPosition
+  const effects = [needsFace && projection, border && borderMask, pattern]
+    .filter(Boolean).join('\n')
+  const face = needsFace ? '    vec2 $face = studio_faceCoordFromPosition($position);\n' : ''
+  // Composite the border on top of the pattern before applying material blending.
+  const composite = pattern ? `    vec4 $pixel = $pattern($face, $color);
+    float $fill = (1.0 - $border) * ${cover.toFixed(7)} * $pixel.a;
+    float $alpha = $border + $fill;
+    if ($alpha > 0.0) $color = mix($color, $pixel.rgb, $fill / $alpha);`
+    : `    float $alpha = $border + (1.0 - $border) * ${cover.toFixed(7)};`
   const width = config.borderWidthPx.toFixed(7)
   const softness = config.borderSoftness.toFixed(7)
   return synthesizeShader({
     namespace,
     stage: 'fragment',
-    derivatives: border,
+    derivatives: needsFace,
     declarations: `#ifdef STUDIO_OPAQUE
 #include "fragmentVersionSimple.h"
 #else
@@ -138,18 +153,17 @@ LAYOUT_BINDING(0) uniform sampler2D TEXTURE_0;
 #endif
 ${localPosition}
 ${palette(config)}
-${border ? faceCoordFromPosition + '\n' + borderMask : ''}`,
+${effects}`,
     hooks: {
       // Compute derivatives before any non-uniform discard.
-      afterBaseSample: border ? `    vec2 $face = studio_faceCoordFromPosition($position);
-    float $edge = studio_borderMask($face, ${width}, ${softness});
+      afterBaseSample: face + (border ? `    float $edge = studio_borderMask($face, ${width}, ${softness});
 ${config.irregularAlphaEdge ? cutoutEdge : ''}
-    float $border = $edge * ${config.borderOpacity.toFixed(7)};` : '    float $border = 0.0;',
+    float $border = $edge * ${config.borderOpacity.toFixed(7)};` : '    float $border = 0.0;'),
       beforeOutput: `#ifndef STUDIO_OPAQUE
     if (texture2D(TEXTURE_0, uv).a < 0.5) discard;
 #endif
     vec3 $color = studio_palette($position, TIME);
-    float $alpha = $border + (1.0 - $border) * ${cover.toFixed(7)};
+${composite}
     gl_FragColor = ${blend === 'multiply' ? 'vec4(mix(vec3(1.0), $color, $alpha), 1.0)' : 'vec4($color, $alpha)'};`,
     },
   })

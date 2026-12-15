@@ -12,6 +12,11 @@ const paths = [
   'shaders/glsl/studio_selection_box.fragment', 'shaders/glsl/studio_selection_box.vertex',
   'shaders/glsl/studio_selection_overlay.fragment', 'shaders/glsl/studio_selection_overlay.vertex',
 ]
+const trailPaths = [
+  'animation_controllers/studio_walk_trail.animation_controllers.json',
+  'animations/studio_walk_trail.animation.json', 'entity/player.entity.json',
+  'particles/studio_walk_trail.particle.json', 'textures/particle/studio_walk_trail.png',
+]
 
 describe('resource pack', () => {
   it.each(Object.entries(builtInPresets))('rebuilds %s byte-for-byte after URL sharing', async (_, preset) => {
@@ -20,9 +25,11 @@ describe('resource pack', () => {
     expect(pack.zipBytes).toEqual(repeat.zipBytes)
     expect(pack.sha256).toBe(createHash('sha256').update(pack.zipBytes).digest('hex'))
     const zip = await JSZip.loadAsync(pack.zipBytes, { checkCRC32: true })
-    expect(Object.keys(zip.files)).toEqual(paths)
-    expect([...pack.files.keys()]).toEqual(paths)
-    for (const path of paths) {
+    const hasTrail = preset.modules.trail?.enabled
+    const expected = hasTrail ? [...paths, ...trailPaths].sort() : paths
+    expect(Object.keys(zip.files)).toEqual(expected)
+    expect([...pack.files.keys()]).toEqual(expected)
+    for (const path of expected) {
       const entry = zip.file(path)!
       expect(entry.date.toISOString()).toBe('2000-01-01T00:00:00.000Z')
       expect(await entry.async('uint8array')).toEqual(pack.files.get(path))
@@ -30,7 +37,7 @@ describe('resource pack', () => {
     const manifest = JSON.parse(await zip.file('manifest.json')!.async('string'))
     expect(manifest).toEqual(pack.manifest)
     expect(manifest).toMatchObject({
-      format_version: 2, header: { ...preset.pack, min_engine_version: [1, 18, 0] },
+      format_version: 2, header: { ...preset.pack, min_engine_version: hasTrail ? [1, 19, 60] : [1, 18, 0] },
       modules: [{ type: 'resources' }],
     })
     expect(manifest.header.uuid).not.toBe(manifest.modules[0].uuid)
@@ -133,4 +140,14 @@ describe('compiler boundaries', () => {
       ? { ...p, source: p.source.replace('gl_Position = PROJ', 'studio_selection_view.z = 0.; gl_Position = PROJ') }
       : p))).rejects.toThrow(/vertex program/)
   })
+})
+
+// Recorded before adding optional P2 fields or registering the trail module.
+it.each([
+  ['neon-cyan-pro', 'b780a5de5fc56dd650f88f9e14020ec458975f075bb4034c449272161c1e8321'],
+  ['rainbow-flow-pvp', 'd6129dc10bba4fa2fd69044d0bd5b5668a255a84f4296afa300c50bdd9d8e695'],
+  ['clean-white-border', '890b72f26611ba671c42d9d25630b72b8fcb571a52da4cc7de59d614bbe88a4a'],
+  ['crimson-cover', '68a903aaa2feaa20fb80d3b8d4fb7d9d1435b4d5ee18f76c363f53e452b31851'],
+] as const)('keeps the P1 ZIP hash for %s', async (name, hash) => {
+  expect((await compilePack(builtInPresets[name])).sha256).toBe(hash)
 })

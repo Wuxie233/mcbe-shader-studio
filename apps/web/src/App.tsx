@@ -1,14 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Copy, Download, Pause, Play, ShieldCheck, SplitSquareHorizontal } from 'lucide-react'
+import { Check, Copy, Download, Footprints, Pause, Play, ShieldCheck, SplitSquareHorizontal, Upload } from 'lucide-react'
 import { compilePack } from '@studio/compiler'
 import {
   builtInPresets,
   decodePreset,
+  defaultWalkTrailConfig,
   encodePreset,
   type BlockSelectionConfig,
   type StudioPreset,
+  type WalkTrailConfig,
 } from '@studio/schema'
 import { PreviewCanvas, type TestBlockKind } from './PreviewCanvas'
+
+const DEFAULT_PIXEL_ART = {
+  size: 8 as const,
+  palette: ['#00FFEC', '#3080FF'],
+  pixels: [
+    '00....00',
+    '01....10',
+    '..0110..',
+    '..1001..',
+    '..1001..',
+    '..0110..',
+    '01....10',
+    '00....00',
+  ].join(''),
+}
 
 const PRESET_ENTRIES = Object.entries(builtInPresets) as Array<[keyof typeof builtInPresets, StudioPreset]>
 
@@ -28,10 +45,15 @@ export function App() {
   const [blockKind, setBlockKind] = useState<TestBlockKind>('grass')
   const [crackStage, setCrackStage] = useState(0)
   const [paused, setPaused] = useState(false)
+  const [walking, setWalking] = useState(true)
   const [splitEnabled, setSplitEnabled] = useState(false)
   const [splitRatio, setSplitRatio] = useState(0.5)
   const [copied, setCopied] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [basePlayerEntity, setBasePlayerEntity] = useState<{
+    name: string
+    data: Record<string, unknown>
+  } | null>(null)
   const [lastBuild, setLastBuild] = useState<{
     sha256: string
     fileCount: number
@@ -41,12 +63,13 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
 
   const selection = preset.modules.selection
+  const trail = preset.modules.trail
 
-  // Sync preset to URL hash for instant sharing
+  // Sync preset to URL hash for instant sharing (skip if large custom PNG exceeds URL comfort limit)
   useEffect(() => {
     try {
       const hash = encodePreset(preset)
-      if (window.location.hash !== hash) {
+      if (hash.length <= 8192 && window.location.hash !== hash) {
         window.history.replaceState(null, '', hash)
       }
     } catch {
@@ -62,6 +85,47 @@ export function App() {
         selection: { ...prev.modules.selection, ...patch },
       },
     }))
+  }
+
+  const updateTrail = (patch: Partial<WalkTrailConfig>) => {
+    setPreset(prev => ({
+      ...prev,
+      modules: {
+        ...prev.modules,
+        trail: { ...(prev.modules.trail ?? { ...defaultWalkTrailConfig(), enabled: false }), ...patch },
+      },
+    }))
+  }
+
+  const handleTrailPngUpload = (file: File | undefined) => {
+    if (!file) return
+    if (file.size > 1024 * 1024) {
+      setError('自定义轨迹贴图不能超过 1 MiB。')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : ''
+      if (!result.startsWith('data:image/png;base64,')) {
+        setError('请上传标准 PNG 图片。')
+        return
+      }
+      setError(null)
+      updateTrail({ enabled: true, preset: 'custom', customTextureDataUrl: result })
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const handleBaseEntityUpload = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const text = await file.text()
+      const parsed = JSON.parse(text) as Record<string, unknown>
+      setBasePlayerEntity({ name: file.name, data: parsed })
+      setError(null)
+    } catch {
+      setError('导入的 player.entity.json 不是合法 JSON。')
+    }
   }
 
   const activePresetKey = useMemo(() => {
@@ -94,7 +158,12 @@ export function App() {
     setExporting(true)
     setError(null)
     try {
-      const result = await compilePack(preset)
+      const result = await compilePack(
+        preset,
+        basePlayerEntity
+          ? { baseEntities: { 'entity/player.entity.json': basePlayerEntity.data } }
+          : {},
+      )
       setLastBuild({
         sha256: result.sha256,
         fileCount: result.files.size,
@@ -165,6 +234,16 @@ export function App() {
             </div>
 
             <div className="pill-group">
+              {trail?.enabled && (
+                <button
+                  className={`pill ${walking ? 'active' : ''}`}
+                  onClick={() => setWalking(v => !v)}
+                  title="切换行走/停步以验证轨迹自然淡出"
+                >
+                  <Footprints size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+                  {walking ? '行走中' : '已停步'}
+                </button>
+              )}
               <button
                 className={`pill ${splitEnabled ? 'active' : ''}`}
                 onClick={() => setSplitEnabled(v => !v)}
@@ -185,6 +264,8 @@ export function App() {
 
           <PreviewCanvas
             config={selection}
+            trail={trail}
+            walking={walking}
             blockKind={blockKind}
             crackStage={crackStage}
             paused={paused}
@@ -450,6 +531,217 @@ export function App() {
                 onChange={e => updateSelection({ irregularAlphaEdge: e.target.checked })}
               />
             </label>
+
+            <div className="field">
+              <div className="field-row">
+                <span>覆盖图案 (无额外采样器)</span>
+              </div>
+              <select
+                className="select-input"
+                value={selection.overlayPattern ?? 'none'}
+                onChange={e => {
+                  const next = e.target.value as NonNullable<BlockSelectionConfig['overlayPattern']>
+                  updateSelection({
+                    overlayPattern: next === 'none' ? undefined : next,
+                    customPixelArt:
+                      next === 'custom_pixel'
+                        ? (selection.customPixelArt ?? DEFAULT_PIXEL_ART)
+                        : selection.customPixelArt,
+                  })
+                }}
+              >
+                <option value="none">纯色/渐变填充</option>
+                <option value="grid">网格 (Grid)</option>
+                <option value="checker">棋盘格 (Checker)</option>
+                <option value="corner_brackets">四角框 (Corner Brackets)</option>
+                <option value="custom_pixel">自定义 8×8 像素画</option>
+              </select>
+            </div>
+
+            {selection.overlayPattern === 'custom_pixel' && selection.customPixelArt && (
+              <div className="field">
+                <div className="field-row">
+                  <span>点击绘制 8×8 图案 (左键切换色块/透明)</span>
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(8, 1fr)',
+                    gap: 2,
+                    background: '#0f172a',
+                    padding: 4,
+                    borderRadius: 6,
+                    width: 168,
+                  }}
+                >
+                  {[...selection.customPixelArt.pixels].map((ch, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        const art = selection.customPixelArt!
+                        const nextCh = ch === '.' ? '0' : ch === '0' ? '1' : '.'
+                        const chars = [...art.pixels]
+                        chars[idx] = nextCh
+                        updateSelection({ customPixelArt: { ...art, pixels: chars.join('') } })
+                      }}
+                      style={{
+                        width: 18,
+                        height: 18,
+                        border: '1px solid rgba(255,255,255,0.12)',
+                        borderRadius: 2,
+                        cursor: 'pointer',
+                        background:
+                          ch === '.'
+                            ? 'transparent'
+                            : (selection.customPixelArt!.palette[parseInt(ch, 16)] ?? '#00FFEC'),
+                      }}
+                      title={`像素 (${idx % 8}, ${Math.floor(idx / 8)})`}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="section">
+            <div className="section-title">
+              <span>行走轨迹 Pro (纯资源包)</span>
+              <label className="toggle-row" style={{ gap: 6 }}>
+                <span>启用</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(trail?.enabled)}
+                  onChange={e => updateTrail({ enabled: e.target.checked })}
+                />
+              </label>
+            </div>
+
+            {trail?.enabled && (
+              <>
+                <div className="field">
+                  <div className="field-row">
+                    <span>矿物预设</span>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={trail.preset}
+                    onChange={e => {
+                      const val = e.target.value as WalkTrailConfig['preset']
+                      if (val === 'custom' && !trail.customTextureDataUrl) return
+                      updateTrail({ preset: val })
+                    }}
+                  >
+                    <option value="diamond_ore">钻石矿 (Diamond Ore)</option>
+                    <option value="emerald_ore">绿宝石矿 (Emerald Ore)</option>
+                    <option value="gold_ore">金矿 (Gold Ore)</option>
+                    <option value="redstone_ore">红石矿 (Redstone Ore)</option>
+                    <option value="amethyst">紫水晶 (Amethyst)</option>
+                    <option value="netherite">下界合金 (Netherite)</option>
+                    {trail.customTextureDataUrl && <option value="custom">自定义 PNG 贴图</option>}
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label className="btn" style={{ justifyContent: 'center', cursor: 'pointer', width: '100%' }}>
+                    <Upload size={13} />
+                    上传自定义 PNG 轨迹贴图
+                    <input
+                      type="file"
+                      accept="image/png"
+                      style={{ display: 'none' }}
+                      onChange={e => handleTrailPngUpload(e.target.files?.[0])}
+                    />
+                  </label>
+                </div>
+
+                <div className="segmented">
+                  {(
+                    [
+                      ['isometric_cube', '等距立体方块'],
+                      ['flat_tile', '地面贴片'],
+                    ] as const
+                  ).map(([style, label]) => (
+                    <button
+                      key={style}
+                      className={trail.style === style ? 'active' : ''}
+                      onClick={() => updateTrail({ style })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>触发步距</span>
+                    <span className="field-value">{trail.stepDistance.toFixed(2)} 格</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.3}
+                    max={2.0}
+                    step={0.05}
+                    value={trail.stepDistance}
+                    onChange={e => updateTrail({ stepDistance: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>残留时长</span>
+                    <span className="field-value">{trail.lifetimeSec.toFixed(2)} 秒</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.3}
+                    max={3.0}
+                    step={0.1}
+                    value={trail.lifetimeSec}
+                    onChange={e => updateTrail({ lifetimeSec: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>方块尺寸</span>
+                    <span className="field-value">{trail.size.toFixed(2)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={0.6}
+                    step={0.02}
+                    value={trail.size}
+                    onChange={e => updateTrail({ size: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>开始淡出比例</span>
+                    <span className="field-value">{Math.round(trail.fadeStart * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={0.9}
+                    step={0.05}
+                    value={trail.fadeStart}
+                    onChange={e => updateTrail({ fadeStart: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="toggle-row">
+                  <span>仅本地玩家触发 (多人不暴露他人)</span>
+                  <input
+                    type="checkbox"
+                    checked={trail.localPlayerOnly}
+                    onChange={e => updateTrail({ localPlayerOnly: e.target.checked })}
+                  />
+                </label>
+              </>
+            )}
           </div>
 
           <div className="section">
@@ -499,6 +791,36 @@ export function App() {
                 }
               />
             </div>
+
+            {trail?.enabled && (
+              <div className="field">
+                <div className="field-row">
+                  <span>网易 526 动画无损合并 (可选)</span>
+                  {basePlayerEntity && (
+                    <button
+                      type="button"
+                      className="pill"
+                      onClick={() => setBasePlayerEntity(null)}
+                      style={{ padding: '2px 8px', fontSize: 11 }}
+                    >
+                      清除
+                    </button>
+                  )}
+                </div>
+                <label className="btn" style={{ justifyContent: 'center', cursor: 'pointer', width: '100%' }}>
+                  <Upload size={13} />
+                  {basePlayerEntity
+                    ? `已载入：${basePlayerEntity.name}`
+                    : '导入本地 player.entity.json'}
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    style={{ display: 'none' }}
+                    onChange={e => void handleBaseEntityUpload(e.target.files?.[0])}
+                  />
+                </label>
+              </div>
+            )}
 
             {error && <div className="warning-box">{error}</div>}
 

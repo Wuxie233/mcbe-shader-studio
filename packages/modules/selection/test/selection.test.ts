@@ -96,4 +96,42 @@ describe('Block Selection Pro', () => {
     expect(generate({ mode: 'border', coverOpacity: 1, coverBlend: 'multiply' }).patches)
       .toEqual(generate({ mode: 'border', coverOpacity: 0, coverBlend: 'alpha' }).patches)
   })
+
+  it('keeps none byte-identical and projects distinct patterns with the existing cutout sampler', () => {
+    expect(generate({ overlayPattern: 'none' }).patches).toEqual(generate().patches)
+    const patterns = ['checker', 'grid', 'corner_brackets'] as const
+    for (const mode of ['both', 'cover', 'border'] as const) {
+      const fragments = patterns.map(overlayPattern => {
+        const { shader } = generate({ overlayPattern, mode, coverOpacity: 0.625 })
+        const fragment = shader('overlay.fragment')
+        validateShaderPair(shader('overlay.vertex'), fragment)
+        expect(fragment).toContain('0.6250000')
+        expect(fragment).toContain('studio_faceCoordFromPosition(studio_selection_position)')
+        expect(fragment.match(/sampler2D/g)).toHaveLength(1)
+        expect(fragment).toContain('if (texture2D(TEXTURE_0, uv).a < 0.5) discard;')
+        expect(fragment.includes('studio_borderMask')).toBe(mode !== 'cover')
+        return fragment
+      })
+      expect(new Set(fragments).size).toBe(patterns.length)
+    }
+  })
+
+  it.each([8, 16] as const)('bakes %dx art and transparency into constants without changing other programs', size => {
+    const customPixelArt = { size, palette: ['#FF0000', '#0000FF'], pixels: '01.'.padEnd(size * size, '.') }
+    const config = { overlayPattern: 'custom_pixel', customPixelArt, coverBlend: 'multiply' } as const
+    const { shader } = generate(config)
+    const fragment = shader('overlay.fragment')
+    validateShaderPair(shader('overlay.vertex'), fragment)
+    expect(fragment).toContain('vec3(1.0000000, 0.0000000, 0.0000000)')
+    expect(fragment).toContain('vec3(0.0000000, 0.0000000, 1.0000000)')
+    expect(fragment).toContain('vec4(0.0)')
+    expect(fragment).toContain('mix(vec3(1.0),')
+    expect(fragment.match(/sampler2D/g)).toHaveLength(1)
+    expect(fragment).not.toContain(customPixelArt.pixels)
+    const swapped = { ...customPixelArt, pixels: customPixelArt.pixels.replace('01', '10') }
+    expect(generate({ ...config, customPixelArt: swapped }).shader('overlay.fragment')).not.toBe(fragment)
+    for (const stage of ['overlay.vertex', 'box.fragment', 'box.vertex']) {
+      expect(shader(stage)).toBe(generate().shader(stage))
+    }
+  })
 })

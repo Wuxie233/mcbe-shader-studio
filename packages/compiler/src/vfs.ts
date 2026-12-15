@@ -1,4 +1,6 @@
 import { validateShaderPair } from '@studio/glsl'
+import { canonicalJson, trailDocuments, trailPaths, validatePng } from '@studio/schema'
+import { mergePlayer, minimalPlayer, type BaseEntities } from './entity'
 import { boxVertex, overlayVertex } from '@studio/selection'
 import type { MaterialPatch, Patch } from './ir'
 import { mergeMaterial } from './material'
@@ -29,7 +31,7 @@ const uiPath = 'materials/ui3D.material'
 const shaderPath = /^shaders\/glsl\/studio_selection_(box|overlay)\.(vertex|fragment)$/
 
 // Explicit write surface. No raw states, depth/stencil settings, custom parents,
-// scripts, behavior JSON, textures or unreviewed variants can enter a P1 pack.
+// scripts, behavior JSON or unreviewed variants can enter the material table.
 function checkMaterial({ path, node, changes }: MaterialPatch) {
   const box = node === 'selection_box'
   if (path !== uiPath || (!box && !/^selection_overlay_(?:alpha|opaque|level|double_sided|block_entity)$/.test(node))) {
@@ -47,9 +49,13 @@ function checkMaterial({ path, node, changes }: MaterialPatch) {
   }
 }
 
-export function emitResources(fs: VirtualFileSystem, profile: ReturnType<typeof profileFor>, patches: readonly Patch[]) {
+export function emitResources(
+  fs: VirtualFileSystem, profile: ReturnType<typeof profileFor>, patches: readonly Patch[], bases: BaseEntities = {},
+) {
   const materials: MaterialPatch[] = []
   const shaders = new Map<string, string>()
+  let player = bases[trailPaths.entity]
+  const resources = new Set<string>()
   for (const patch of patches) {
     switch (patch.kind) {
       case 'shader': {
@@ -69,9 +75,49 @@ export function emitResources(fs: VirtualFileSystem, profile: ReturnType<typeof 
         checkMaterial(patch)
         materials.push(patch)
         break
+      case 'entity': {
+        if (patch.path !== trailPaths.entity) throw new Error('Unsupported entity path ' + patch.path)
+        if (player === undefined) {
+          player = minimalPlayer
+          profile.warnings.push('当前使用精简玩家实体。网易服务器如有自定义动画，请导入对应客户端的原版 player.entity.json 以无损合并。')
+        }
+        const changes = trailDocuments.entity.safeParse(patch.data)
+        if (!changes.success) throw new Error('Forbidden player entity patch')
+        player = mergePlayer(player, changes.data)
+        resources.add(patch.path)
+        break
+      }
+      case 'animation': {
+        if (patch.path !== trailPaths.animation && patch.path !== trailPaths.controller) {
+          throw new Error('Unsupported animation path ' + patch.path)
+        }
+        const schema = patch.path === trailPaths.controller ? trailDocuments.controller : trailDocuments.animation
+        if (!schema.safeParse(patch.data).success) throw new Error('Forbidden animation definition ' + patch.path)
+        resources.add(patch.path)
+        fs.write(patch.path, canonicalJson(patch.data))
+        break
+      }
+      case 'particle':
+        if (patch.path !== trailPaths.particle) throw new Error('Unsupported particle path ' + patch.path)
+        if (!trailDocuments.particle.safeParse(patch.data).success) throw new Error('Forbidden particle definition')
+        resources.add(patch.path)
+        fs.write(patch.path, canonicalJson(patch.data))
+        break
+      case 'texture':
+        if (patch.path !== trailPaths.texture) throw new Error('Unsupported texture path ' + patch.path)
+        validatePng(patch.bytes)
+        resources.add(patch.path)
+        fs.write(patch.path, patch.bytes)
+        break
       default:
-        throw new Error('Unsupported P1 resource patch ' + patch.path)
+        throw new Error('Unsupported resource patch')
     }
+  }
+  if (resources.size) {
+    for (const path of Object.values(trailPaths)) {
+      if (!resources.has(path)) throw new Error('Missing resource ' + path)
+    }
+    fs.write(trailPaths.entity, JSON.stringify(player))
   }
   const used = new Set<string>()
   const document = mergeMaterial({ materials: profile.materials }, materials)

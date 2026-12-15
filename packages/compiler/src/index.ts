@@ -3,6 +3,8 @@ import { bytesToHex } from '@noble/hashes/utils'
 import JSZip from 'jszip'
 import { canonicalJson, StudioPreset } from '@studio/schema'
 import { selectionModule } from '@studio/selection'
+import { trailModule } from '../../modules/trail/src'
+import type { BaseEntities } from './entity'
 import { version } from '../package.json'
 import type { StudioModule } from './ir'
 import { profileFor } from './profile'
@@ -15,6 +17,8 @@ export { VirtualFileSystem } from './vfs'
 export interface CompileOptions {
   /** Trusted code registry. Presets can only select registered module IDs. */
   modules?: readonly StudioModule[]
+  /** External resource path to parsed JSON or its UTF-8 text. Never shared in the preset URL. */
+  baseEntities?: BaseEntities
 }
 
 function uuid(seed: string) {
@@ -38,7 +42,7 @@ async function zipFiles(files: ReadonlyMap<string, Uint8Array>) {
 export async function compilePack(input: StudioPreset, options: CompileOptions = {}) {
   const preset = StudioPreset.parse(input)
   const profile = profileFor(preset.target)
-  const registry = options.modules ?? [selectionModule]
+  const registry = options.modules ?? [selectionModule, trailModule]
   const modules = Object.keys(preset.modules).sort().map(id => {
     const matches = registry.filter(module => module.id === id)
     if (matches.length !== 1) throw new Error('Unknown or duplicate module ' + id)
@@ -47,7 +51,13 @@ export async function compilePack(input: StudioPreset, options: CompileOptions =
   })
 
   const fs = new VirtualFileSystem()
-  emitResources(fs, profile, modules.flatMap(module => module.patches(preset)))
+  emitResources(fs, profile, modules.flatMap(module => module.patches(preset)), options.baseEntities)
+  const trail = preset.modules.trail
+  const localTrail = trail?.enabled && trail.localPlayerOnly
+  const legacy = preset.target === 'intl-1.18.12-gl'
+  if (localTrail && legacy) {
+    profile.warnings.push('国际版 1.18.12 不支持本机玩家查询，仅在第一人称视角生成本机足迹。')
+  }
   const seed = canonicalJson({
     preset, version, modules: modules.map(({ id, version }) => [id, version]),
     resources: [...fs.files()].map(([path, bytes]) => [path, bytesToHex(sha256(bytes))]),
@@ -55,7 +65,8 @@ export async function compilePack(input: StudioPreset, options: CompileOptions =
   const manifest = {
     format_version: 2,
     header: {
-      ...preset.pack, uuid: uuid('pack/' + seed), version: [1, 0, 0], min_engine_version: [1, 18, 0],
+      ...preset.pack, uuid: uuid('pack/' + seed), version: [1, 0, 0],
+      min_engine_version: localTrail && !legacy ? [1, 19, 60] : [1, 18, 0],
     },
     modules: [{ type: 'resources', uuid: uuid('resources/' + seed), version: [1, 0, 0] }],
   }

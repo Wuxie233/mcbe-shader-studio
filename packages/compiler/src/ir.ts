@@ -1,4 +1,5 @@
-import type { StudioPreset } from '@studio/schema'
+import type { StudioPreset, EntityPatch, AnimationPatch, ParticlePatch, TexturePatch } from '@studio/schema'
+export type { EntityPatch, AnimationPatch, ParticlePatch, TexturePatch } from '@studio/schema'
 
 export interface ShaderPatch {
   kind: 'shader'
@@ -14,11 +15,6 @@ export interface MaterialPatch {
   changes: Record<string, unknown>
 }
 
-type ResourcePatch<K> = { kind: K; path: string; data: Record<string, unknown> }
-export type EntityPatch = ResourcePatch<'entity'>
-export type AnimationPatch = ResourcePatch<'animation'>
-export type ParticlePatch = ResourcePatch<'particle'>
-export type TexturePatch = { kind: 'texture'; path: string; bytes: Uint8Array }
 export type Patch = ShaderPatch | MaterialPatch | EntityPatch | AnimationPatch | ParticlePatch | TexturePatch
 
 export interface StudioModule {

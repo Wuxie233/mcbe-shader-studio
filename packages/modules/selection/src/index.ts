@@ -3,6 +3,7 @@ import { boxFragment, boxVertex, overlayFragment, overlayVertex } from './shader
 
 // The compiler pins projection code to these two audited vertex programs.
 export { boxVertex, overlayVertex }
+export { overlayPattern } from './pattern'
 
 const overlays = [
   'selection_overlay_opaque',

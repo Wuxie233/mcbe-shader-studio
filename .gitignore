@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+/probes/dist/
+*.mcpack
+/_baseline_manifest.json
+/resource_packs/
+/shaders/

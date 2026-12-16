@@ -16,6 +16,13 @@ import type {
   WalkTrailConfig,
 } from '@studio/schema'
 import {
+  buildBedrockBlockMaterial,
+  buildBedrockGlintMaterial,
+  buildBedrockVanillaSkyMaterial,
+  daylightToSunDir,
+  type StageBackdropMode,
+} from './bedrockShader'
+import {
   createCrackTexture,
   createDirtTexture,
   createGrassSideTexture,
@@ -43,6 +50,7 @@ interface PreviewCanvasProps {
   paused: boolean
   splitEnabled: boolean
   splitRatio: number
+  backdropMode?: StageBackdropMode
   resetCameraTrigger?: number
 }
 
@@ -240,6 +248,7 @@ export function PreviewCanvas({
   paused,
   splitEnabled,
   splitRatio,
+  backdropMode = 'world',
   resetCameraTrigger = 0,
 }: PreviewCanvasProps) {
   const crosshairUrl = useMemo(
@@ -269,6 +278,7 @@ export function PreviewCanvas({
     paused,
     splitEnabled,
     splitRatio,
+    backdropMode,
   })
   stateRef.current = {
     config,
@@ -283,6 +293,7 @@ export function PreviewCanvas({
     paused,
     splitEnabled,
     splitRatio,
+    backdropMode,
   }
 
   const overlayMatRef = useRef<THREE.ShaderMaterial | null>(null)
@@ -297,6 +308,13 @@ export function PreviewCanvas({
   const skyboxMeshRef = useRef<THREE.Mesh | null>(null)
   const skyboxMatsRef = useRef<THREE.ShaderMaterial[]>([])
   const skyboxTexsRef = useRef<THREE.Texture[]>([])
+  const vanillaSkyMeshRef = useRef<THREE.Mesh | null>(null)
+  const vanillaSkyMatRef = useRef<THREE.ShaderMaterial | null>(null)
+  const blockMatsRef = useRef<THREE.ShaderMaterial[]>([])
+  const glintMeshRef = useRef<THREE.Mesh | null>(null)
+  const glintMatRef = useRef<THREE.ShaderMaterial | null>(null)
+  const glintTexRef = useRef<THREE.Texture | null>(null)
+  const gridRef = useRef<THREE.GridHelper | null>(null)
   const fishingGroupRef = useRef<THREE.Group | null>(null)
   const fishingLineRef = useRef<THREE.Line | null>(null)
   const fishingMatRef = useRef<THREE.ShaderMaterial | null>(null)
@@ -336,6 +354,15 @@ export function PreviewCanvas({
     const grid = new THREE.GridHelper(10, 10, 0x243247, 0x162030)
     grid.position.y = -0.505
     scene.add(grid)
+    gridRef.current = grid
+
+    // 1:1 Bedrock Vanilla Sky Dome (ported from mc-world-studio ray.glsl + sky-celestial-layer)
+    const vanillaSkyMat = buildBedrockVanillaSkyMaterial(stateRef.current.daylight)
+    const vanillaSkyMesh = new THREE.Mesh(new THREE.SphereGeometry(52, 24, 16), vanillaSkyMat)
+    vanillaSkyMesh.visible = stateRef.current.backdropMode === 'world' && !stateRef.current.skybox?.enabled
+    scene.add(vanillaSkyMesh)
+    vanillaSkyMeshRef.current = vanillaSkyMesh
+    vanillaSkyMatRef.current = vanillaSkyMat
 
     const tex = {
       grassTop: createGrassTopTexture(),
@@ -439,6 +466,16 @@ export function PreviewCanvas({
     crackMesh.visible = false
     group.add(crackMesh)
     crackMeshRef.current = crackMesh
+
+    // 3D Enchanted Ingot prop for live Bedrock dual-layer glint preview
+    const glintMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.36, 0.36),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    )
+    glintMesh.position.set(-1.12, 0.08, 0.35)
+    glintMesh.visible = false
+    scene.add(glintMesh)
+    glintMeshRef.current = glintMesh
 
     // Walk Trail Pro preview rig: stylized walker + world-space particle container
     const walkerGroup = new THREE.Group()
@@ -625,6 +662,7 @@ export function PreviewCanvas({
         chunkFade: chunkCfg,
         daylight: dayVal,
         walking: isWalking,
+        backdropMode: curBackdrop,
       } = stateRef.current
       if (!isPaused) simTime += dt
       if (overlayMatRef.current) {
@@ -636,8 +674,9 @@ export function PreviewCanvas({
       if (fishingGroupRef.current) {
         fishingGroupRef.current.visible = Boolean(fishCfg?.enabled)
       }
+      const isStudio = curBackdrop === 'studio'
+      const skyActive = Boolean(skyCfg?.enabled)
       if (skyboxMeshRef.current) {
-        const skyActive = Boolean(skyCfg?.enabled)
         skyboxMeshRef.current.visible = skyActive
         if (skyActive && skyCfg) {
           skyboxMeshRef.current.rotation.y = simTime * skyCfg.rotationSpeed
@@ -645,6 +684,24 @@ export function PreviewCanvas({
             mat.uniforms.uDaylight.value = dayVal
           }
         }
+      }
+      if (vanillaSkyMeshRef.current && vanillaSkyMatRef.current) {
+        vanillaSkyMeshRef.current.visible = !skyActive && !isStudio
+        vanillaSkyMatRef.current.uniforms.uSunDir.value.copy(daylightToSunDir(dayVal))
+        vanillaSkyMatRef.current.uniforms.uTime.value = simTime
+      }
+      if (gridRef.current) {
+        gridRef.current.visible = isStudio || skyActive
+      }
+      for (const bMat of blockMatsRef.current) {
+        bMat.uniforms.uDaylight.value = dayVal
+        bMat.uniforms.uStudioMode.value = isStudio ? 1.0 : 0.0
+      }
+      if (glintMeshRef.current && glintMatRef.current && glintMeshRef.current.visible) {
+        glintMatRef.current.uniforms.uTime.value = simTime
+        glintMatRef.current.uniforms.uDaylight.value = isStudio ? 0.92 : dayVal
+        glintMeshRef.current.rotation.y = simTime * 0.75
+        glintMeshRef.current.position.y = 0.08 + Math.sin(simTime * 1.8) * 0.05
       }
       if (blockGroupRef.current) {
         if (chunkCfg?.enabled && chunkCfg.mode === 'rise') {
@@ -844,25 +901,39 @@ export function PreviewCanvas({
     crackMesh.geometry = new THREE.BoxGeometry(1.006, h + 0.006, 1.006)
     crackMesh.position.y = yShift
 
+    for (const oldMat of blockMatsRef.current) oldMat.dispose()
+    const isStudio = stateRef.current.backdropMode === 'studio'
+    const dayVal = stateRef.current.daylight
+
     if (blockKind === 'grass') {
-      blockMesh.material = [
-        new THREE.MeshLambertMaterial({ map: tex.grassSide }),
-        new THREE.MeshLambertMaterial({ map: tex.grassSide }),
-        new THREE.MeshLambertMaterial({ map: tex.grassTop }),
-        new THREE.MeshLambertMaterial({ map: tex.dirt }),
-        new THREE.MeshLambertMaterial({ map: tex.grassSide }),
-        new THREE.MeshLambertMaterial({ map: tex.grassSide }),
+      const mats = [
+        buildBedrockBlockMaterial(tex.grassSide, { daylight: dayVal, studioMode: isStudio }),
+        buildBedrockBlockMaterial(tex.grassSide, { daylight: dayVal, studioMode: isStudio }),
+        buildBedrockBlockMaterial(tex.grassTop, { daylight: dayVal, studioMode: isStudio }),
+        buildBedrockBlockMaterial(tex.dirt, { daylight: dayVal, studioMode: isStudio }),
+        buildBedrockBlockMaterial(tex.grassSide, { daylight: dayVal, studioMode: isStudio }),
+        buildBedrockBlockMaterial(tex.grassSide, { daylight: dayVal, studioMode: isStudio }),
       ]
+      blockMatsRef.current = mats
+      blockMesh.material = mats
     } else if (blockKind === 'stone') {
-      blockMesh.material = new THREE.MeshLambertMaterial({ map: tex.stone })
+      const mat = buildBedrockBlockMaterial(tex.stone, { daylight: dayVal, studioMode: isStudio })
+      blockMatsRef.current = [mat]
+      blockMesh.material = mat
     } else if (blockKind === 'leaves') {
-      blockMesh.material = new THREE.MeshLambertMaterial({
-        map: tex.leaves,
-        alphaTest: 0.5,
-        side: THREE.DoubleSide,
+      const mat = buildBedrockBlockMaterial(tex.leaves, {
+        alphaTest: true,
+        doubleSide: true,
+        daylight: dayVal,
+        studioMode: isStudio,
+        groundAo: false,
       })
+      blockMatsRef.current = [mat]
+      blockMesh.material = mat
     } else {
-      blockMesh.material = new THREE.MeshLambertMaterial({ map: tex.plank })
+      const mat = buildBedrockBlockMaterial(tex.plank, { daylight: dayVal, studioMode: isStudio })
+      blockMatsRef.current = [mat]
+      blockMesh.material = mat
     }
   }, [blockKind])
 
@@ -943,6 +1014,39 @@ export function PreviewCanvas({
     fishingMatRef.current = nextMat
     line.material = nextMat
   }, [fishing])
+
+  // Sync 3D Bedrock dual-layer Enchant Glint prop
+  useEffect(() => {
+    const mesh = glintMeshRef.current
+    if (!mesh) return
+    if (!glint?.enabled || glint.palette === 'off' || !glintUrl) {
+      mesh.visible = false
+      return
+    }
+    let cancelled = false
+    const img = new Image()
+    img.onload = () => {
+      if (cancelled) return
+      const tex = new THREE.Texture(img)
+      tex.wrapS = THREE.RepeatWrapping
+      tex.wrapT = THREE.RepeatWrapping
+      tex.minFilter = THREE.LinearFilter
+      tex.magFilter = THREE.LinearFilter
+      tex.colorSpace = THREE.SRGBColorSpace
+      tex.needsUpdate = true
+      if (glintTexRef.current) glintTexRef.current.dispose()
+      if (glintMatRef.current) glintMatRef.current.dispose()
+      const mat = buildBedrockGlintMaterial(tex, glint.intensity, stateRef.current.daylight)
+      glintTexRef.current = tex
+      glintMatRef.current = mat
+      mesh.material = mat
+      mesh.visible = true
+    }
+    img.src = glintUrl
+    return () => {
+      cancelled = true
+    }
+  }, [glint?.enabled, glint?.palette, glint?.intensity, glintUrl])
 
   // Reset camera when requested by HUD button
   useEffect(() => {

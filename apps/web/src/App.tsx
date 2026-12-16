@@ -35,6 +35,7 @@ import { PresetsPanel } from './components/panels/PresetsPanel'
 import { SelectionPanel } from './components/panels/SelectionPanel'
 import { SkyboxPanel } from './components/panels/SkyboxPanel'
 import { TrailPanel } from './components/panels/TrailPanel'
+import type { StageBackdropMode } from './bedrockShader'
 import type { TestBlockKind } from './PreviewCanvas'
 import {
   getEnabledModuleKeys,
@@ -68,6 +69,7 @@ export function App() {
   const [daylight, setDaylight] = useState(0.85)
   const [splitEnabled, setSplitEnabled] = useState(false)
   const [splitRatio, setSplitRatio] = useState(0.5)
+  const [backdropMode, setBackdropMode] = useState<StageBackdropMode>('world')
   const [resetCameraTrigger, setResetCameraTrigger] = useState(0)
   const [copied, setCopied] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -319,6 +321,7 @@ export function App() {
           daylight={daylight}
           splitEnabled={splitEnabled}
           splitRatio={splitRatio}
+          backdropMode={backdropMode}
           resetCameraTrigger={resetCameraTrigger}
           onBlockKindChange={setBlockKind}
           onCrackStageChange={setCrackStage}
@@ -327,6 +330,7 @@ export function App() {
           onDaylightChange={setDaylight}
           onToggleSplit={() => setSplitEnabled(v => !v)}
           onSplitRatioChange={setSplitRatio}
+          onToggleBackdropMode={() => setBackdropMode(m => (m === 'world' ? 'studio' : 'world'))}
           onResetCamera={() => setResetCameraTrigger(v => v + 1)}
         />
 

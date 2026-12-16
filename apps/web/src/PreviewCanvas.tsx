@@ -43,6 +43,7 @@ interface PreviewCanvasProps {
   paused: boolean
   splitEnabled: boolean
   splitRatio: number
+  resetCameraTrigger?: number
 }
 
 function pngBytesToDataUrl(bytes: Uint8Array): string {
@@ -239,6 +240,7 @@ export function PreviewCanvas({
   paused,
   splitEnabled,
   splitRatio,
+  resetCameraTrigger = 0,
 }: PreviewCanvasProps) {
   const crosshairUrl = useMemo(
     () => (crosshair?.enabled ? pngBytesToDataUrl(crosshairPng(crosshair)) : null),
@@ -253,6 +255,7 @@ export function PreviewCanvas({
     [glint],
   )
   const hostRef = useRef<HTMLDivElement | null>(null)
+  const resetCameraFnRef = useRef<(() => void) | null>(null)
   const stateRef = useRef({
     config,
     trail,
@@ -312,7 +315,9 @@ export function PreviewCanvas({
     if (!host) return
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    const computeDpr = (width: number) =>
+      Math.min(window.devicePixelRatio || 1, width < 768 ? 1.5 : 2)
+    renderer.setPixelRatio(computeDpr(host.clientWidth))
     renderer.setSize(host.clientWidth, host.clientHeight)
     host.appendChild(renderer.domElement)
 
@@ -488,6 +493,12 @@ export function PreviewCanvas({
       )
       camera.lookAt(0, 0, 0)
     }
+    resetCameraFnRef.current = () => {
+      yaw = 0.68
+      pitch = 0.44
+      distance = 2.65
+      updateCamera()
+    }
     updateCamera()
 
     const onPointerDown = (e: PointerEvent) => {
@@ -553,6 +564,7 @@ export function PreviewCanvas({
       const h = Math.max(1, host.clientHeight)
       camera.aspect = w / h
       camera.updateProjectionMatrix()
+      renderer.setPixelRatio(computeDpr(w))
       renderer.setSize(w, h)
     })
     resizeObserver.observe(host)
@@ -560,8 +572,45 @@ export function PreviewCanvas({
     let simTime = 0
     let prev = performance.now()
     let raf = 0
+    let isInViewport = true
+    let isPageVisible = !document.hidden
+
+    const stopLoop = () => {
+      if (raf) {
+        cancelAnimationFrame(raf)
+        raf = 0
+      }
+    }
+
+    const startLoop = () => {
+      if (!raf && isInViewport && isPageVisible) {
+        prev = performance.now()
+        raf = requestAnimationFrame(renderFrame)
+      }
+    }
+
+    const intersectionObserver = new IntersectionObserver(
+      entries => {
+        isInViewport = entries.some(entry => entry.isIntersecting)
+        if (isInViewport && isPageVisible) startLoop()
+        else stopLoop()
+      },
+      { threshold: 0.01 },
+    )
+    intersectionObserver.observe(host)
+
+    const onVisibilityChange = () => {
+      isPageVisible = !document.hidden
+      if (isInViewport && isPageVisible) startLoop()
+      else stopLoop()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
 
     const renderFrame = (now: number) => {
+      if (!isInViewport || !isPageVisible) {
+        raf = 0
+        return
+      }
       raf = requestAnimationFrame(renderFrame)
       const dt = Math.min(0.1, (now - prev) / 1000)
       prev = now
@@ -714,10 +763,13 @@ export function PreviewCanvas({
         renderer.render(scene, camera)
       }
     }
-    raf = requestAnimationFrame(renderFrame)
+    startLoop()
 
     return () => {
-      cancelAnimationFrame(raf)
+      stopLoop()
+      resetCameraFnRef.current = null
+      intersectionObserver.disconnect()
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       resizeObserver.disconnect()
       host.removeEventListener('pointerdown', onPointerDown)
       host.removeEventListener('pointermove', onPointerMove)
@@ -892,6 +944,13 @@ export function PreviewCanvas({
     line.material = nextMat
   }, [fishing])
 
+  // Reset camera when requested by HUD button
+  useEffect(() => {
+    if (resetCameraTrigger > 0) {
+      resetCameraFnRef.current?.()
+    }
+  }, [resetCameraTrigger])
+
   // Sync mining crack stage
   useEffect(() => {
     const tex = texturesRef.current
@@ -934,7 +993,7 @@ export function PreviewCanvas({
         <>
           <div className="split-line" style={{ left: `${splitRatio * 100}%` }} />
           <div className="split-label" style={{ left: 16 }}>原版高亮</div>
-          <div className="split-label" style={{ right: 16 }}>Block Selection Pro</div>
+          <div className="split-label" style={{ right: 16 }}>自定义效果</div>
         </>
       )}
     </div>

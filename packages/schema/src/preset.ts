@@ -110,6 +110,49 @@ export function defaultChunkFadeConfig(): ChunkFadeConfig {
   return ChunkFadeConfig.parse({})
 }
 
+export const LowFireConfig = z.strictObject({
+  enabled: z.boolean().default(true),
+  heightPercent: z.number().min(20).max(100).default(35),
+  theme: z.enum(['classic_orange', 'soul_blue', 'neon_cyan', 'shadow_purple', 'emerald_green', 'custom'])
+    .default('classic_orange'),
+  primaryColor: color.default('#FF6A00'),
+  opacity: z.number().min(0.3).max(1).default(0.92),
+})
+export type LowFireConfig = z.infer<typeof LowFireConfig>
+
+export function defaultLowFireConfig(): LowFireConfig {
+  return LowFireConfig.parse({})
+}
+
+export const GlintConfig = z.strictObject({
+  enabled: z.boolean().default(true),
+  palette: z.enum(['solid', 'gradient', 'rainbow', 'off']).default('gradient'),
+  primaryColor: color.default('#00FFEC'),
+  secondaryColor: color.default('#C465FF'),
+  intensity: opacity.default(0.85),
+})
+export type GlintConfig = z.infer<typeof GlintConfig>
+
+export function defaultGlintConfig(): GlintConfig {
+  return GlintConfig.parse({})
+}
+
+export const CrosshairConfig = z.strictObject({
+  enabled: z.boolean().default(true),
+  style: z.enum(['cross', 'dot', 'circle', 't_shape', 'x_cross', 'brackets']).default('cross'),
+  color: color.default('#00FFEC'),
+  thickness: z.number().int().min(1).max(3).default(1),
+  length: z.number().int().min(2).max(7).default(5),
+  gap: z.number().int().min(0).max(4).default(2),
+  centerDot: z.boolean().default(true),
+  outline: z.boolean().default(true),
+})
+export type CrosshairConfig = z.infer<typeof CrosshairConfig>
+
+export function defaultCrosshairConfig(): CrosshairConfig {
+  return CrosshairConfig.parse({})
+}
+
 export const StudioPreset = z.strictObject({
   version: z.literal(1),
   target: z.enum(['netease-3.10-gl', 'intl-1.18.12-gl']),
@@ -120,6 +163,9 @@ export const StudioPreset = z.strictObject({
     skybox: SkyboxConfig.optional(),
     fishing: FishingLineConfig.optional(),
     chunkFade: ChunkFadeConfig.optional(),
+    lowFire: LowFireConfig.optional(),
+    glint: GlintConfig.optional(),
+    crosshair: CrosshairConfig.optional(),
   }).catchall(z.record(z.string(), z.json())).transform(omitUndefined),
 })
 export type StudioPreset = z.infer<typeof StudioPreset>
@@ -183,6 +229,23 @@ export const builtInPresets = {
       skybox: { preset: 'cyber_aurora' },
       fishing: defaultFishingLineConfig(),
       chunkFade: defaultChunkFadeConfig(),
+    },
+  }),
+  'pvp-ultimate': StudioPreset.parse({
+    version: 1, target: 'netease-3.10-gl',
+    pack: { name: 'PvP 7合1 全家桶', description: '选框+足迹+天空+鱼线+低火+附魔流光+自定义准星' },
+    modules: {
+      selection: {
+        ...base, mode: 'both', palette: 'flow', primaryColor: '#00FFEC', secondaryColor: '#C465FF',
+        borderWidthPx: 4, overlayPattern: 'corner_brackets',
+      },
+      trail: { preset: 'diamond_ore' },
+      skybox: { preset: 'cyber_aurora' },
+      fishing: defaultFishingLineConfig(),
+      chunkFade: defaultChunkFadeConfig(),
+      lowFire: { ...defaultLowFireConfig(), heightPercent: 32, theme: 'neon_cyan' },
+      glint: defaultGlintConfig(),
+      crosshair: defaultCrosshairConfig(),
     },
   }),
 }

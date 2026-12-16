@@ -1,6 +1,8 @@
 export {
   StudioPreset, BlockSelectionConfig, WalkTrailConfig, SkyboxConfig, FishingLineConfig, ChunkFadeConfig,
-  defaultWalkTrailConfig, defaultSkyboxConfig, defaultFishingLineConfig, defaultChunkFadeConfig, builtInPresets,
+  LowFireConfig, GlintConfig, CrosshairConfig,
+  defaultWalkTrailConfig, defaultSkyboxConfig, defaultFishingLineConfig, defaultChunkFadeConfig,
+  defaultLowFireConfig, defaultGlintConfig, defaultCrosshairConfig, builtInPresets,
 } from './preset'
 export { canonicalJson, decodePreset, encodePreset } from './codec'
 export type { EntityPatch, AnimationPatch, ParticlePatch, TexturePatch } from './resources'

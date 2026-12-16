@@ -7,6 +7,7 @@ import { trailModule } from '@studio/trail'
 import { skyboxModule } from '@studio/skybox'
 import { fishingModule } from '@studio/fishing'
 import { chunkFadeModule } from '@studio/chunk'
+import { crosshairModule, glintModule, lowFireModule } from '@studio/pvp-textures'
 import type { BaseEntities } from './entity'
 import { version } from '../package.json'
 import type { StudioModule } from './ir'
@@ -45,7 +46,10 @@ async function zipFiles(files: ReadonlyMap<string, Uint8Array>) {
 export async function compilePack(input: StudioPreset, options: CompileOptions = {}) {
   const preset = StudioPreset.parse(input)
   const profile = profileFor(preset.target)
-  const registry = options.modules ?? [selectionModule, trailModule, skyboxModule, fishingModule, chunkFadeModule]
+  const registry = options.modules ?? [
+    selectionModule, trailModule, skyboxModule, fishingModule, chunkFadeModule,
+    lowFireModule, glintModule, crosshairModule,
+  ]
   const modules = Object.keys(preset.modules).sort().map(id => {
     const matches = registry.filter(module => module.id === id)
     if (matches.length !== 1) throw new Error('Unknown or duplicate module ' + id)

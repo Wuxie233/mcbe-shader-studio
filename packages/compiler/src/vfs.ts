@@ -5,6 +5,7 @@ import {
 import { skyboxShaders } from '@studio/skybox'
 import { fishingFragment, fishingVertex } from '@studio/fishing'
 import { chunkFragment, chunkVertex } from '@studio/chunk'
+import { pvpTexturePaths } from '@studio/pvp-textures'
 import { mergePlayer, minimalPlayer, type BaseEntities } from './entity'
 import { boxVertex, overlayVertex } from '@studio/selection'
 import type { MaterialPatch, Patch } from './ir'
@@ -155,6 +156,12 @@ export function emitResources(
             throw new Error('Mismatched skybox dimensions')
           }
           faceCount++
+        } else if (
+          (preset.modules.lowFire?.enabled && (patch.path === pvpTexturePaths.fire0 || patch.path === pvpTexturePaths.fire1)) ||
+          (preset.modules.glint?.enabled && patch.path === pvpTexturePaths.glint) ||
+          (preset.modules.crosshair?.enabled && patch.path === pvpTexturePaths.crosshair)
+        ) {
+          validatePng(patch.bytes)
         } else {
           throw new Error('Unsupported texture path ' + patch.path)
         }

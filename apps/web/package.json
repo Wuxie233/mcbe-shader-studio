@@ -13,6 +13,7 @@
   "dependencies": {
     "@studio/compiler": "workspace:*",
     "@studio/glsl": "workspace:*",
+    "@studio/pvp-textures": "workspace:*",
     "@studio/schema": "workspace:*",
     "@studio/selection": "workspace:*",
     "@studio/skybox": "workspace:*",

@@ -1,13 +1,17 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { borderMask, faceCoordFromPosition, orientedFaceCoordFromPosition, palette } from '@studio/glsl'
+import { crosshairPng, fireStripPng, glintPng } from '@studio/pvp-textures'
 import { overlayPattern } from '@studio/selection'
 import { skyboxTextures } from '@studio/skybox'
 import { trailTexture } from '@studio/trail'
 import type {
   BlockSelectionConfig,
   ChunkFadeConfig,
+  CrosshairConfig,
   FishingLineConfig,
+  GlintConfig,
+  LowFireConfig,
   SkyboxConfig,
   WalkTrailConfig,
 } from '@studio/schema'
@@ -29,6 +33,9 @@ interface PreviewCanvasProps {
   skybox?: SkyboxConfig
   fishing?: FishingLineConfig
   chunkFade?: ChunkFadeConfig
+  lowFire?: LowFireConfig
+  glint?: GlintConfig
+  crosshair?: CrosshairConfig
   daylight: number
   walking: boolean
   blockKind: TestBlockKind
@@ -36,6 +43,12 @@ interface PreviewCanvasProps {
   paused: boolean
   splitEnabled: boolean
   splitRatio: number
+}
+
+function pngBytesToDataUrl(bytes: Uint8Array): string {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
+  return 'data:image/png;base64,' + btoa(bin)
 }
 
 function buildFishingMaterial(config: FishingLineConfig): THREE.ShaderMaterial {
@@ -216,6 +229,9 @@ export function PreviewCanvas({
   skybox,
   fishing,
   chunkFade,
+  lowFire,
+  glint,
+  crosshair,
   daylight,
   walking,
   blockKind,
@@ -224,6 +240,18 @@ export function PreviewCanvas({
   splitEnabled,
   splitRatio,
 }: PreviewCanvasProps) {
+  const crosshairUrl = useMemo(
+    () => (crosshair?.enabled ? pngBytesToDataUrl(crosshairPng(crosshair)) : null),
+    [crosshair],
+  )
+  const fireUrl = useMemo(
+    () => (lowFire?.enabled ? pngBytesToDataUrl(fireStripPng(lowFire, 0)) : null),
+    [lowFire],
+  )
+  const glintUrl = useMemo(
+    () => (glint?.enabled && glint.palette !== 'off' ? pngBytesToDataUrl(glintPng(glint)) : null),
+    [glint],
+  )
   const hostRef = useRef<HTMLDivElement | null>(null)
   const stateRef = useRef({
     config,
@@ -449,6 +477,8 @@ export function PreviewCanvas({
     let dragging = false
     let lastX = 0
     let lastY = 0
+    const activePointers = new Map<number, { x: number; y: number }>()
+    let lastPinchDist = 0
 
     const updateCamera = () => {
       camera.position.set(
@@ -461,12 +491,32 @@ export function PreviewCanvas({
     updateCamera()
 
     const onPointerDown = (e: PointerEvent) => {
-      dragging = true
-      lastX = e.clientX
-      lastY = e.clientY
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (activePointers.size === 1) {
+        dragging = true
+        lastX = e.clientX
+        lastY = e.clientY
+      } else if (activePointers.size === 2) {
+        dragging = false
+        const pts = [...activePointers.values()]
+        lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
+      }
       host.setPointerCapture(e.pointerId)
     }
     const onPointerMove = (e: PointerEvent) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      }
+      if (activePointers.size === 2) {
+        const pts = [...activePointers.values()]
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
+        if (lastPinchDist > 0) {
+          distance = Math.max(1.5, Math.min(5.2, distance - (dist - lastPinchDist) * 0.009))
+          updateCamera()
+        }
+        lastPinchDist = dist
+        return
+      }
       if (!dragging) return
       yaw -= (e.clientX - lastX) * 0.0085
       pitch = Math.max(-1.25, Math.min(1.25, pitch + (e.clientY - lastY) * 0.0085))
@@ -475,7 +525,16 @@ export function PreviewCanvas({
       updateCamera()
     }
     const onPointerUp = (e: PointerEvent) => {
-      dragging = false
+      activePointers.delete(e.pointerId)
+      if (activePointers.size < 2) lastPinchDist = 0
+      if (activePointers.size === 1) {
+        const [pt] = activePointers.values()
+        dragging = true
+        lastX = pt.x
+        lastY = pt.y
+      } else {
+        dragging = false
+      }
       if (host.hasPointerCapture(e.pointerId)) host.releasePointerCapture(e.pointerId)
     }
     const onWheel = (e: WheelEvent) => {
@@ -846,6 +905,31 @@ export function PreviewCanvas({
 
   return (
     <div className="canvas-host" ref={hostRef}>
+      {crosshairUrl && (
+        <img
+          src={crosshairUrl}
+          alt=""
+          aria-hidden="true"
+          className="preview-crosshair"
+        />
+      )}
+      {fireUrl && lowFire?.enabled && (
+        <div
+          aria-hidden="true"
+          className="preview-lowfire"
+          style={{
+            height: `${Math.round(lowFire.heightPercent * 0.34)}%`,
+            backgroundImage: `url(${fireUrl})`,
+            opacity: lowFire.opacity * 0.85,
+          }}
+        />
+      )}
+      {glintUrl && (
+        <div className="preview-glint-badge" title="自定义附魔流光预览">
+          <div className="preview-glint-swatch" style={{ backgroundImage: `url(${glintUrl})` }} />
+          <span>附魔流光</span>
+        </div>
+      )}
       {splitEnabled && (
         <>
           <div className="split-line" style={{ left: `${splitRatio * 100}%` }} />

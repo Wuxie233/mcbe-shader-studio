@@ -19,6 +19,7 @@
     "@studio/skybox": "workspace:*",
     "@studio/fishing": "workspace:*",
     "@studio/chunk": "workspace:*",
+    "@studio/pvp-textures": "workspace:*",
     "jszip": "3.10.1",
     "jsonc-parser": "3.3.1",
     "@noble/hashes": "1.8.0"

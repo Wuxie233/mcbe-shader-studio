@@ -40,6 +40,9 @@ describe('resource pack', () => {
       ...paths, ...(hasTrail ? trailPaths : []),
       ...(preset.modules.skybox?.enabled ? skyPaths : []),
       ...(preset.modules.fishing?.enabled ? fishingPaths : []),
+      ...(preset.modules.lowFire?.enabled ? ['textures/blocks/fire_0.png', 'textures/blocks/fire_1.png'] : []),
+      ...(preset.modules.glint?.enabled ? ['textures/misc/enchanted_item_glint.png'] : []),
+      ...(preset.modules.crosshair?.enabled ? ['textures/ui/cross_hair.png'] : []),
     ].sort()
     expect(Object.keys(zip.files)).toEqual(expected)
     expect([...pack.files.keys()]).toEqual(expected)

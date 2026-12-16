@@ -5,13 +5,19 @@ import {
   builtInPresets,
   decodePreset,
   defaultChunkFadeConfig,
+  defaultCrosshairConfig,
   defaultFishingLineConfig,
+  defaultGlintConfig,
+  defaultLowFireConfig,
   defaultSkyboxConfig,
   defaultWalkTrailConfig,
   encodePreset,
   type BlockSelectionConfig,
   type ChunkFadeConfig,
+  type CrosshairConfig,
   type FishingLineConfig,
+  type GlintConfig,
+  type LowFireConfig,
   type SkyboxConfig,
   type StudioPreset,
   type WalkTrailConfig,
@@ -74,6 +80,9 @@ export function App() {
   const skybox = preset.modules.skybox
   const fishing = preset.modules.fishing
   const chunkFade = preset.modules.chunkFade
+  const lowFire = preset.modules.lowFire
+  const glint = preset.modules.glint
+  const crosshair = preset.modules.crosshair
 
   // Sync preset to URL hash for instant sharing (skip if large custom PNG exceeds URL comfort limit)
   useEffect(() => {
@@ -135,6 +144,41 @@ export function App() {
         chunkFade: { ...(prev.modules.chunkFade ?? defaultChunkFadeConfig()), ...patch },
       },
     }))
+  }
+
+  const updateLowFire = (patch: Partial<LowFireConfig>) => {
+    setPreset(prev => ({
+      ...prev,
+      modules: {
+        ...prev.modules,
+        lowFire: { ...(prev.modules.lowFire ?? { ...defaultLowFireConfig(), enabled: false }), ...patch },
+      },
+    }))
+  }
+
+  const updateGlint = (patch: Partial<GlintConfig>) => {
+    setPreset(prev => ({
+      ...prev,
+      modules: {
+        ...prev.modules,
+        glint: { ...(prev.modules.glint ?? { ...defaultGlintConfig(), enabled: false }), ...patch },
+      },
+    }))
+  }
+
+  const updateCrosshair = (patch: Partial<CrosshairConfig>) => {
+    setPreset(prev => ({
+      ...prev,
+      modules: {
+        ...prev.modules,
+        crosshair: { ...(prev.modules.crosshair ?? { ...defaultCrosshairConfig(), enabled: false }), ...patch },
+      },
+    }))
+  }
+
+  const scrollToSection = (id: string) => {
+    const el = document.getElementById(id)
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
   const handleSkyboxFacesUpload = async (files: FileList | null) => {
@@ -333,6 +377,9 @@ export function App() {
             skybox={skybox}
             fishing={fishing}
             chunkFade={chunkFade}
+            lowFire={lowFire}
+            glint={glint}
+            crosshair={crosshair}
             daylight={daylight}
             walking={walking}
             blockKind={blockKind}
@@ -387,7 +434,27 @@ export function App() {
         </section>
 
         <aside className="inspector">
-          <div className="section">
+          <nav className="mobile-nav-strip" aria-label="模块快速跳转">
+            {(
+              [
+                ['sec-presets', '预设'],
+                ['sec-selection', '选框'],
+                ['sec-trail', '足迹'],
+                ['sec-skybox', '天空'],
+                ['sec-fishing', '鱼线'],
+                ['sec-lowfire', '低火'],
+                ['sec-glint', '附魔'],
+                ['sec-crosshair', '准星'],
+                ['sec-export', '导出'],
+              ] as const
+            ).map(([id, label]) => (
+              <button key={id} type="button" className="mobile-nav-pill" onClick={() => scrollToSection(id)}>
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="section" id="sec-presets">
             <div className="section-title">
               <span>快速预设</span>
               <span style={{ fontWeight: 400, textTransform: 'none' }}>GPL-3.0 开源</span>
@@ -417,7 +484,7 @@ export function App() {
             </div>
           </div>
 
-          <div className="section">
+          <div className="section" id="sec-selection">
             <div className="section-title">
               <span>方块选中 Pro</span>
               <label className="toggle-row" style={{ gap: 6 }}>
@@ -686,7 +753,7 @@ export function App() {
             )}
           </div>
 
-          <div className="section">
+          <div className="section" id="sec-trail">
             <div className="section-title">
               <span>行走轨迹 Pro (纯资源包)</span>
               <label className="toggle-row" style={{ gap: 6 }}>
@@ -826,7 +893,7 @@ export function App() {
             )}
           </div>
 
-          <div className="section">
+          <div className="section" id="sec-skybox">
             <div className="section-title">
               <span>天空盒 Pro (Skybox Pro)</span>
               <label className="toggle-row" style={{ gap: 6 }}>
@@ -927,7 +994,7 @@ export function App() {
             )}
           </div>
 
-          <div className="section">
+          <div className="section" id="sec-fishing">
             <div className="section-title">
               <span>鱼线 Pro (Fishing Line Pro)</span>
               <label className="toggle-row" style={{ gap: 6 }}>
@@ -1094,7 +1161,251 @@ export function App() {
             )}
           </div>
 
-          <div className="section">
+          <div className="section" id="sec-lowfire">
+            <div className="section-title">
+              <span>低火 & 彩火 PvP (Low Fire)</span>
+              <label className="toggle-row" style={{ gap: 6 }}>
+                <span>启用</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(lowFire?.enabled)}
+                  onChange={e => updateLowFire({ enabled: e.target.checked })}
+                />
+              </label>
+            </div>
+
+            {lowFire?.enabled && (
+              <>
+                <div className="field">
+                  <div className="field-row">
+                    <span>火焰色系</span>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={lowFire.theme}
+                    onChange={e => updateLowFire({ theme: e.target.value as LowFireConfig['theme'] })}
+                  >
+                    <option value="classic_orange">经典低火橙</option>
+                    <option value="soul_blue">灵魂蓝火</option>
+                    <option value="neon_cyan">赛博霓虹青</option>
+                    <option value="shadow_purple">暗影紫火</option>
+                    <option value="emerald_green">翡翠绿火</option>
+                    <option value="custom">自定义单色</option>
+                  </select>
+                </div>
+
+                {lowFire.theme === 'custom' && (
+                  <label className="color-input">
+                    <input
+                      type="color"
+                      value={lowFire.primaryColor}
+                      onChange={e => updateLowFire({ primaryColor: e.target.value.toUpperCase() })}
+                    />
+                    <span>自定义火色 {lowFire.primaryColor}</span>
+                  </label>
+                )}
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>火焰高度 (越低越不挡视野)</span>
+                    <span className="field-value">{lowFire.heightPercent}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={20}
+                    max={100}
+                    step={2}
+                    value={lowFire.heightPercent}
+                    onChange={e => updateLowFire({ heightPercent: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>透明度</span>
+                    <span className="field-value">{Math.round(lowFire.opacity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.3}
+                    max={1}
+                    step={0.04}
+                    value={lowFire.opacity}
+                    onChange={e => updateLowFire({ opacity: Number(e.target.value) })}
+                  />
+                </label>
+              </>
+            )}
+          </div>
+
+          <div className="section" id="sec-glint">
+            <div className="section-title">
+              <span>附魔流光 (Enchant Glint)</span>
+              <label className="toggle-row" style={{ gap: 6 }}>
+                <span>启用</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(glint?.enabled)}
+                  onChange={e => updateGlint({ enabled: e.target.checked })}
+                />
+              </label>
+            </div>
+
+            {glint?.enabled && (
+              <>
+                <div className="field">
+                  <div className="field-row">
+                    <span>流光样式</span>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={glint.palette}
+                    onChange={e => updateGlint({ palette: e.target.value as GlintConfig['palette'] })}
+                  >
+                    <option value="gradient">双色渐变</option>
+                    <option value="solid">纯色流光</option>
+                    <option value="rainbow">七彩虹光</option>
+                    <option value="off">纯净去附魔光 (无光效)</option>
+                  </select>
+                </div>
+
+                {glint.palette !== 'rainbow' && glint.palette !== 'off' && (
+                  <div className="color-row">
+                    <label className="color-input">
+                      <input
+                        type="color"
+                        value={glint.primaryColor}
+                        onChange={e => updateGlint({ primaryColor: e.target.value.toUpperCase() })}
+                      />
+                      <span>{glint.primaryColor}</span>
+                    </label>
+                    {glint.palette === 'gradient' && (
+                      <label className="color-input">
+                        <input
+                          type="color"
+                          value={glint.secondaryColor}
+                          onChange={e => updateGlint({ secondaryColor: e.target.value.toUpperCase() })}
+                        />
+                        <span>{glint.secondaryColor}</span>
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                {glint.palette !== 'off' && (
+                  <label className="field">
+                    <div className="field-row">
+                      <span>流光亮度</span>
+                      <span className="field-value">{Math.round(glint.intensity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={glint.intensity}
+                      onChange={e => updateGlint({ intensity: Number(e.target.value) })}
+                    />
+                  </label>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="section" id="sec-crosshair">
+            <div className="section-title">
+              <span>自定义准星 (Crosshair Pro)</span>
+              <label className="toggle-row" style={{ gap: 6 }}>
+                <span>启用</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(crosshair?.enabled)}
+                  onChange={e => updateCrosshair({ enabled: e.target.checked })}
+                />
+              </label>
+            </div>
+
+            {crosshair?.enabled && (
+              <>
+                <div className="field">
+                  <div className="field-row">
+                    <span>准星形状</span>
+                  </div>
+                  <select
+                    className="select-input"
+                    value={crosshair.style}
+                    onChange={e => updateCrosshair({ style: e.target.value as CrosshairConfig['style'] })}
+                  >
+                    <option value="cross">经典十字 (Cross)</option>
+                    <option value="dot">极简中心点 (Dot)</option>
+                    <option value="circle">空心圆环 (Circle)</option>
+                    <option value="t_shape">T 型瞄准 (T-Shape)</option>
+                    <option value="x_cross">斜十字 (X-Cross)</option>
+                    <option value="brackets">左右括弧 (Brackets)</option>
+                  </select>
+                </div>
+
+                <label className="color-input">
+                  <input
+                    type="color"
+                    value={crosshair.color}
+                    onChange={e => updateCrosshair({ color: e.target.value.toUpperCase() })}
+                  />
+                  <span>准星颜色 {crosshair.color}</span>
+                </label>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>臂长</span>
+                    <span className="field-value">{crosshair.length}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={2}
+                    max={7}
+                    step={1}
+                    value={crosshair.length}
+                    onChange={e => updateCrosshair({ length: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="field">
+                  <div className="field-row">
+                    <span>中心间距</span>
+                    <span className="field-value">{crosshair.gap}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={4}
+                    step={1}
+                    value={crosshair.gap}
+                    onChange={e => updateCrosshair({ gap: Number(e.target.value) })}
+                  />
+                </label>
+
+                <label className="toggle-row">
+                  <span>显示中心点</span>
+                  <input
+                    type="checkbox"
+                    checked={crosshair.centerDot}
+                    onChange={e => updateCrosshair({ centerDot: e.target.checked })}
+                  />
+                </label>
+
+                <label className="toggle-row">
+                  <span>黑色高对比描边</span>
+                  <input
+                    type="checkbox"
+                    checked={crosshair.outline}
+                    onChange={e => updateCrosshair({ outline: e.target.checked })}
+                  />
+                </label>
+              </>
+            )}
+          </div>
+
+          <div className="section" id="sec-export">
             <div className="section-title">导出配置</div>
 
             <div className="field">
@@ -1190,6 +1501,17 @@ export function App() {
           </div>
         </aside>
       </main>
+
+      <div className="mobile-dock">
+        <button className="btn" onClick={handleCopyShareLink}>
+          {copied ? <Check size={15} /> : <Copy size={15} />}
+          {copied ? '已复制' : '分享预设'}
+        </button>
+        <button className="btn btn-primary" onClick={handleExport} disabled={exporting}>
+          <Download size={15} />
+          {exporting ? '打包中…' : '导出 .mcpack'}
+        </button>
+      </div>
     </div>
   )
 }

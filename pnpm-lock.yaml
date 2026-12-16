@@ -29,6 +29,9 @@ importers:
       '@studio/glsl':
         specifier: workspace:*
         version: link:../../packages/glsl
+      '@studio/pvp-textures':
+        specifier: workspace:*
+        version: link:../../packages/modules/pvp-textures
       '@studio/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -84,6 +87,9 @@ importers:
       '@studio/glsl':
         specifier: workspace:*
         version: link:../glsl
+      '@studio/pvp-textures':
+        specifier: workspace:*
+        version: link:../modules/pvp-textures
       '@studio/schema':
         specifier: workspace:*
         version: link:../schema
@@ -123,6 +129,12 @@ importers:
       '@studio/glsl':
         specifier: workspace:*
         version: link:../../glsl
+      '@studio/schema':
+        specifier: workspace:*
+        version: link:../../schema
+
+  packages/modules/pvp-textures:
+    dependencies:
       '@studio/schema':
         specifier: workspace:*
         version: link:../../schema

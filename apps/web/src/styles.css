@@ -432,21 +432,11 @@ select {
   right: 0;
   bottom: 0;
   background-repeat: repeat-x;
-  background-size: 64px auto;
-  background-position: bottom center;
+  background-size: 64px 3200%;
+  background-position: center 0%;
   image-rendering: pixelated;
   pointer-events: none;
   z-index: 5;
-  animation: studio-fire-flicker 1.2s steps(12) infinite;
-}
-
-@keyframes studio-fire-flicker {
-  from {
-    background-position-y: 0;
-  }
-  to {
-    background-position-y: -768px;
-  }
 }
 
 .preview-glint-badge {

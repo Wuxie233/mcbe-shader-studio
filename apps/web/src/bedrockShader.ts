@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { palette } from '@studio/glsl'
+import type { BlockSelectionConfig } from '@studio/schema'
 
 /**
  * 1:1 Vanilla Bedrock rendering shaders ported from mc-world-studio (r2-renderer):
@@ -11,6 +13,11 @@ import * as THREE from 'three'
 
 export type StageBackdropMode = 'world' | 'studio'
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
 export function daylightToSunDir(daylight: number): THREE.Vector3 {
   // daylight: 0 = midnight, 0.5 = dawn/dusk horizon, 1.0 = high noon
   const angle = (daylight - 0.5) * Math.PI
@@ -20,15 +27,40 @@ export function daylightToSunDir(daylight: number): THREE.Vector3 {
   return new THREE.Vector3(sx, sy, sz).normalize()
 }
 
+/**
+ * Exact MCWS horizon fog color: #ABD2FF at noon, warm dusk tint near 0.45,
+ * deep night #0E1321 at midnight (converted to Three.js linear working space).
+ */
+export function daylightToFogColor(daylight: number): THREE.Color {
+  const sun = daylightToSunDir(daylight)
+  const day = smoothstep(-0.15, 0.30, sun.y)
+  // sRGB horizon endpoints matching baseSkyRadiance: #0E1321 -> #ABD2FF
+  let r = 0.0549 + (0.6706 - 0.0549) * day
+  let g = 0.0745 + (0.8235 - 0.0745) * day
+  let b = 0.1294 + (1.0 - 0.1294) * day
+  // Warm dusk/dawn horizon glow peaking near daylight ~ 0.45..0.52
+  const dusk = Math.exp(-Math.pow((daylight - 0.47) / 0.12, 2)) * 0.30
+  r = Math.min(1, r + dusk * 0.55)
+  g = Math.min(1, g + dusk * 0.26)
+  b = Math.min(1, b + dusk * 0.12)
+  return new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace)
+}
+
+export interface BedrockBlockMaterialOptions {
+  alphaTest?: boolean
+  doubleSide?: boolean
+  daylight: number
+  studioMode: boolean
+  groundAo?: boolean
+  chunkArrival?: number
+  chunkMode?: number
+  chunkTintColor?: THREE.Color | string
+  fogColor?: THREE.Color | string
+}
+
 export function buildBedrockBlockMaterial(
   map: THREE.Texture,
-  options: {
-    alphaTest?: boolean
-    doubleSide?: boolean
-    daylight: number
-    studioMode: boolean
-    groundAo?: boolean
-  },
+  options: BedrockBlockMaterialOptions,
 ): THREE.ShaderMaterial {
   const {
     alphaTest = false,
@@ -36,7 +68,18 @@ export function buildBedrockBlockMaterial(
     daylight,
     studioMode,
     groundAo = true,
+    chunkArrival = 0,
+    chunkMode = 0,
+    chunkTintColor = '#22d3ee',
+    fogColor = '#abd2ff',
   } = options
+
+  const tintCol = chunkTintColor instanceof THREE.Color
+    ? chunkTintColor.clone()
+    : new THREE.Color(chunkTintColor)
+  const fogCol = fogColor instanceof THREE.Color
+    ? fogColor.clone()
+    : new THREE.Color(fogColor)
 
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -44,6 +87,10 @@ export function buildBedrockBlockMaterial(
       uDaylight: { value: daylight },
       uStudioMode: { value: studioMode ? 1.0 : 0.0 },
       uGroundAo: { value: groundAo ? 1.0 : 0.0 },
+      uChunkArrival: { value: chunkArrival },
+      uChunkMode: { value: chunkMode },
+      uChunkTintColor: { value: tintCol },
+      uFogColor: { value: fogCol },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -62,6 +109,10 @@ export function buildBedrockBlockMaterial(
       uniform float uDaylight;
       uniform float uStudioMode;
       uniform float uGroundAo;
+      uniform float uChunkArrival;
+      uniform float uChunkMode;
+      uniform vec3 uChunkTintColor;
+      uniform vec3 uFogColor;
       varying vec2 vUv;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
@@ -101,6 +152,15 @@ export function buildBedrockBlockMaterial(
         vec3 lm = vanillaLightmapColor(0.96, effDay);
 
         vec3 col = texel.rgb * mcFace * contactAo * lm;
+
+        // Mirror packages/modules/chunk/src/shaders.ts: 2=fade -> fog, 3=tint -> tintColor
+        float arrival = clamp(uChunkArrival, 0.0, 1.0);
+        if (uChunkMode > 1.5 && uChunkMode < 2.5) {
+          col = mix(col, uFogColor, arrival);
+        } else if (uChunkMode > 2.5) {
+          col = mix(col, uChunkTintColor, arrival * 0.72);
+        }
+
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }
@@ -221,14 +281,90 @@ export function buildBedrockVanillaSkyMaterial(daylight: number): THREE.ShaderMa
   })
 }
 
+export interface BedrockSkyFaceOptions {
+  dualSky: boolean
+  tintHex: string
+  daylight: number
+  horizonBlend: number
+  fogColor: THREE.Color
+  padUv: number
+}
+
+export function buildBedrockSkyFaceMaterial(
+  texture: THREE.Texture,
+  options: BedrockSkyFaceOptions,
+): THREE.ShaderMaterial {
+  const { dualSky, tintHex, daylight, horizonBlend, fogColor, padUv } = options
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: texture },
+      uDual: { value: dualSky ? 1.0 : 0.0 },
+      uDaylight: { value: daylight },
+      uTint: { value: new THREE.Color(tintHex) },
+      uHorizonBlend: { value: horizonBlend },
+      uFogColor: { value: fogColor.clone() },
+      uPad: { value: padUv },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldDir;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldDir = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform float uDual;
+      uniform float uDaylight;
+      uniform vec3 uTint;
+      uniform float uHorizonBlend;
+      uniform vec3 uFogColor;
+      uniform float uPad;
+      varying vec2 vUv;
+      varying vec3 vWorldDir;
+
+      void main() {
+        float u = mix(uPad, 1.0 - uPad, clamp(vUv.x, 0.0, 1.0));
+        vec3 col;
+        if (uDual > 0.5) {
+          float vDay = mix(0.5 + uPad, 1.0 - uPad, clamp(vUv.y, 0.0, 1.0));
+          float vNight = mix(uPad, 0.5 - uPad, clamp(vUv.y, 0.0, 1.0));
+          vec3 dayCol = texture2D(uMap, vec2(u, vDay)).rgb;
+          vec3 nightCol = texture2D(uMap, vec2(u, vNight)).rgb;
+          float dayMix = smoothstep(0.10, 0.48, uDaylight);
+          col = mix(nightCol, dayCol, dayMix);
+        } else {
+          float v = mix(uPad, 1.0 - uPad, clamp(vUv.y, 0.0, 1.0));
+          col = texture2D(uMap, vec2(u, v)).rgb;
+        }
+
+        col *= uTint;
+        float horizonMask = (1.0 - smoothstep(0.0, 0.42, abs(normalize(vWorldDir).y))) * uHorizonBlend;
+        col = mix(col, uFogColor, horizonMask);
+
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: false,
+  })
+}
+
 export function buildBedrockGlintMaterial(
   glintTexture: THREE.Texture,
-  intensity: number,
-  daylight: number,
+  intensity = 1.0,
+  daylight = 1.0,
+  baseTexture?: THREE.Texture,
 ): THREE.ShaderMaterial {
+  const hasBase = Boolean(baseTexture)
   return new THREE.ShaderMaterial({
     uniforms: {
       uGlintTex: { value: glintTexture },
+      ...(hasBase ? { uBaseTex: { value: baseTexture } } : {}),
       uTime: { value: 0 },
       uIntensity: { value: intensity },
       uDaylight: { value: daylight },
@@ -244,6 +380,7 @@ export function buildBedrockGlintMaterial(
     `,
     fragmentShader: `
       uniform sampler2D uGlintTex;
+      ${hasBase ? 'uniform sampler2D uBaseTex;' : ''}
       uniform float uTime;
       uniform float uIntensity;
       uniform float uDaylight;
@@ -251,20 +388,63 @@ export function buildBedrockGlintMaterial(
       varying vec3 vNormal;
 
       void main() {
-        // Stylized diamond/netherite ingot base with Bedrock mcFace shading
         float mcFace = vNormal.y > 0.5 ? 1.00 : (vNormal.y < -0.5 ? 0.50 : (abs(vNormal.z) > 0.5 ? 0.80 : 0.60));
-        vec3 baseMetal = vec3(0.24, 0.30, 0.36) * mcFace * mix(0.55, 1.0, uDaylight);
+        ${hasBase
+          ? `vec4 baseTex = texture2D(uBaseTex, vUv);
+        if (baseTex.a < 0.5) discard;
+        vec3 baseMetal = baseTex.rgb * mcFace * mix(0.55, 1.0, uDaylight);`
+          : `// Stylized diamond/netherite ingot base with Bedrock mcFace shading
+        vec3 baseMetal = vec3(0.24, 0.30, 0.36) * mcFace * mix(0.55, 1.0, uDaylight);`}
 
         // 1:1 Bedrock dual-layer diagonal scrolling glint (mc-world-studio entity-materials.ts)
+        // glintPng already bakes config.intensity into the PNG bytes, so do not multiply by uIntensity again.
         vec2 uv1 = vec2(vUv.x + vUv.y, vUv.y - vUv.x) * 1.4;
         vec2 uv2 = vec2(vUv.x - vUv.y, vUv.x + vUv.y) * 1.1;
         vec4 g1 = texture2D(uGlintTex, fract(uv1 + vec2(uTime * 0.14, 0.0)));
         vec4 g2 = texture2D(uGlintTex, fract(uv2 - vec2(uTime * 0.21, 0.0)));
-        vec3 glintRgb = (g1.rgb * g1.a + g2.rgb * g2.a) * 0.65 * uIntensity;
+        vec3 glintRgb = (g1.rgb * g1.a + g2.rgb * g2.a) * 0.65;
 
         vec3 col = clamp(baseMetal + glintRgb, 0.0, 1.0);
         gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
       }
     `,
+  })
+}
+
+export function buildSelectionBoxMaterial(config: BlockSelectionConfig): THREE.ShaderMaterial {
+  const fragmentShader = config.outlineBoxTint
+    ? `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      ${palette(config)}
+      void main() {
+        vec3 col = studio_palette(vWorldPos, uTime);
+        gl_FragColor = vec4(col, 0.88);
+      }
+    `
+    : `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      void main() {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.42);
+      }
+    `
+
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader,
+    transparent: true,
+    depthWrite: false,
   })
 }

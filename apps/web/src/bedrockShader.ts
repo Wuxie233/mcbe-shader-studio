@@ -1,48 +1,29 @@
 import * as THREE from 'three'
 import { palette } from '@studio/glsl'
 import type { BlockSelectionConfig } from '@studio/schema'
+import {
+  BEDROCK_LIGHTING_GLSL,
+  daylightToFogColorSrgb,
+  daylightToSunDir as coreDaylightToSunDir,
+} from 'mcbe-core/visual'
 
 /**
- * 1:1 Vanilla Bedrock rendering shaders ported from mc-world-studio (r2-renderer):
- * - ray.glsl: mcFace directional shading (+Y 1.00, ±Z 0.80, ±X 0.60, -Y 0.50),
- *   mcLightCurve + vanillaLightmapColor (day/night sky light + ambient floor),
- *   baseSkyRadiance (RENDER_TIER==1: #6782AA zenith / #ABD2FF horizon, dusk scattering, void falloff)
- * - sky-celestial-layer.ts: square Sun (tan 16°), Moon (tan 12.5°), night stars, blocky clouds
- * - entity-materials.ts: dual-layer diagonal scrolling Enchant Glint UV math
+ * Three.js adapter over mcbe-core/visual Bedrock 1.21.50 lighting, sky, clouds, and glint math.
  */
 
 export type StageBackdropMode = 'world' | 'studio'
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)))
-  return t * t * (3 - 2 * t)
-}
-
 export function daylightToSunDir(daylight: number): THREE.Vector3 {
-  // daylight: 0 = midnight, 0.5 = dawn/dusk horizon, 1.0 = high noon
-  const angle = (daylight - 0.5) * Math.PI
-  const sy = Math.sin(angle)
-  const sx = Math.cos(angle) * 0.82
-  const sz = Math.cos(angle) * 0.57
-  return new THREE.Vector3(sx, sy, sz).normalize()
+  const [sx, sy, sz] = coreDaylightToSunDir(daylight)
+  return new THREE.Vector3(sx, sy, sz)
 }
 
 /**
- * Exact MCWS horizon fog color: #ABD2FF at noon, warm dusk tint near 0.45,
+ * Exact Bedrock horizon fog color: #ABD2FF at noon, warm dusk tint near 0.45,
  * deep night #0E1321 at midnight (converted to Three.js linear working space).
  */
 export function daylightToFogColor(daylight: number): THREE.Color {
-  const sun = daylightToSunDir(daylight)
-  const day = smoothstep(-0.15, 0.30, sun.y)
-  // sRGB horizon endpoints matching baseSkyRadiance: #0E1321 -> #ABD2FF
-  let r = 0.0549 + (0.6706 - 0.0549) * day
-  let g = 0.0745 + (0.8235 - 0.0745) * day
-  let b = 0.1294 + (1.0 - 0.1294) * day
-  // Warm dusk/dawn horizon glow peaking near daylight ~ 0.45..0.52
-  const dusk = Math.exp(-Math.pow((daylight - 0.47) / 0.12, 2)) * 0.30
-  r = Math.min(1, r + dusk * 0.55)
-  g = Math.min(1, g + dusk * 0.26)
-  b = Math.min(1, b + dusk * 0.12)
+  const [r, g, b] = daylightToFogColorSrgb(daylight)
   return new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace)
 }
 
@@ -117,28 +98,14 @@ export function buildBedrockBlockMaterial(
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
 
-      float mcLightCurve(float v) {
-        float c = clamp(v, 0.0, 1.0);
-        float curved = c / ((1.0 - c) * 3.0 + 1.0);
-        return mix(curved, c, 0.48);
-      }
-
-      vec3 vanillaLightmapColor(float skyLevel, float dayFactor) {
-        vec3 daySky = vec3(0.96, 0.97, 1.00);
-        vec3 nightSky = vec3(0.24, 0.29, 0.44);
-        vec3 skyBase = mix(nightSky, daySky, dayFactor);
-        float skyVal = mcLightCurve(skyLevel);
-        vec3 floorAmb = vec3(0.045, 0.048, 0.058);
-        return clamp(max(floorAmb, skyBase * skyVal), vec3(0.0), vec3(1.0));
-      }
+      ${BEDROCK_LIGHTING_GLSL}
 
       void main() {
         vec4 texel = texture2D(uMap, vUv);
         ${alphaTest ? 'if (texel.a < 0.5) discard;' : ''}
 
         vec3 n = normalize(vWorldNormal);
-        // 1:1 Bedrock directional face shading (mc-world-studio ray.glsl)
-        float mcFace = n.y > 0.5 ? 1.00 : (n.y < -0.5 ? 0.50 : (abs(n.z) > 0.5 ? 0.80 : 0.60));
+        float mcFace = mcFaceShade(n);
 
         // Subtle BlockTessellator contact AO near ground plane (y = -0.5)
         float contactAo = 1.0;

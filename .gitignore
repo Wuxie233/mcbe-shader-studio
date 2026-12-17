@@ -5,6 +5,8 @@ __pycache__/
 /_baseline_manifest.json
 /resource_packs/
 /shaders/
+/apps/web/public/vanilla/
+*.apk
 node_modules/
 dist/
 .npmrc

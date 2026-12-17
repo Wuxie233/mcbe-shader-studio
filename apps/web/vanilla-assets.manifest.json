@@ -1,0 +1,87 @@
+{
+  "version": "netease-1.21.50",
+  "entries": [
+    {
+      "dest": "steve.png",
+      "src": "raw/resource_packs/vanilla/textures/entity/steve.png"
+    },
+    {
+      "dest": "diamond_sword.png",
+      "src": "raw/resource_packs/vanilla/textures/items/diamond_sword.png"
+    },
+    {
+      "dest": "fishing_rod_cast.png",
+      "src": "raw/resource_packs/vanilla/textures/items/fishing_rod_cast.png"
+    },
+    {
+      "dest": "fishhook.png",
+      "src": "raw/resource_packs/vanilla/textures/entity/fishhook.png"
+    },
+    {
+      "dest": "grass_top.png",
+      "src": "raw/resource_packs/vanilla/textures/blocks/grass_top.png",
+      "tint": "#92BC58"
+    },
+    {
+      "dest": "grass_side.png",
+      "src": "raw/resource_packs/vanilla/textures/blocks/grass_side_carried.png"
+    },
+    {
+      "dest": "dirt.png",
+      "src": "raw/resource_packs/vanilla/textures/blocks/dirt.png"
+    },
+    {
+      "dest": "stone.png",
+      "src": "raw/resource_packs/vanilla/textures/blocks/stone.png"
+    },
+    {
+      "dest": "leaves_oak.png",
+      "src": "raw/resource_packs/vanilla/textures/blocks/leaves_oak.tga",
+      "tint": "#77AB2F"
+    },
+    {
+      "dest": "planks_oak.png",
+      "src": "raw/resource_packs/vanilla/textures/blocks/planks_oak.png"
+    },
+    {
+      "dest": "destroy_stage_0.png",
+      "src": "raw/resource_packs/vanilla/textures/environment/destroy_stage_0.png"
+    },
+    {
+      "dest": "destroy_stage_1.png",
+      "src": "raw/resource_packs/vanilla/textures/environment/destroy_stage_1.png"
+    },
+    {
+      "dest": "destroy_stage_2.png",
+      "src": "raw/resource_packs/vanilla/textures/environment/destroy_stage_2.png"
+    },
+    {
+      "dest": "destroy_stage_3.png",
+      "src": "raw/resource_packs/vanilla/textures/environment/destroy_stage_3.png"
+    },
+    {
+      "dest": "destroy_stage_4.png",
+      "src": "raw/resource_packs/vanilla/textures/environment/destroy_stage_4.png"
+    },
+    {
+      "dest": "destroy_stage_5.png",
+      "src": "raw/resource_packs/vanilla/textures/environment/destroy_stage_5.png"
+    },
+    {
+      "dest": "destroy_stage_6.png",
+      "src": "raw/resource_packs/vanilla/textures/environment/destroy_stage_6.png"
+    },
+    {
+      "dest": "destroy_stage_7.png",
+      "src": "raw/resource_packs/vanilla/textures/environment/destroy_stage_7.png"
+    },
+    {
+      "dest": "destroy_stage_8.png",
+      "src": "raw/resource_packs/vanilla/textures/environment/destroy_stage_8.png"
+    },
+    {
+      "dest": "destroy_stage_9.png",
+      "src": "raw/resource_packs/vanilla/textures/environment/destroy_stage_9.png"
+    }
+  ]
+}

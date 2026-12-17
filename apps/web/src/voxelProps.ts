@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { extrudeSpriteToMeshData } from 'mcbe-core/visual'
 
 type Rgba = readonly [number, number, number, number]
 
@@ -10,10 +11,7 @@ export interface BedrockBobberRig {
 }
 
 /**
- * Extrudes an RGBA pixel sprite into a 3D voxel mesh of thickness `scale / 16` (`±scale / 32`),
- * emitting front (`+Z`), back (`-Z`), and exposed boundary side walls (`±X`, `±Y`) for pixels
- * with `alpha >= 128`. Includes `position`, `normal`, and `uv` attributes matching default
- * Three.js `CanvasTexture` orientation (`flipY = true`).
+ * Three.js BufferGeometry adapter over `mcbe-core/visual` `extrudeSpriteToMeshData`.
  */
 export function createExtrudedSpriteGeometry(
   rgba: Uint8ClampedArray,
@@ -21,162 +19,12 @@ export function createExtrudedSpriteGeometry(
   height: number,
   scale = 1,
 ): THREE.BufferGeometry {
-  const halfZ = (scale / 16) * 0.5
-  const positions: number[] = []
-  const normals: number[] = []
-  const uvs: number[] = []
-  const indices: number[] = []
-  let vertexCount = 0
-
-  const isOpaque = (x: number, y: number): boolean => {
-    if (x < 0 || x >= width || y < 0 || y >= height) return false
-    return rgba[(y * width + x) * 4 + 3] >= 128
-  }
-
-  const pushQuad = (
-    p0: readonly [number, number, number],
-    p1: readonly [number, number, number],
-    p2: readonly [number, number, number],
-    p3: readonly [number, number, number],
-    n: readonly [number, number, number],
-    uv0: readonly [number, number],
-    uv1: readonly [number, number],
-    uv2: readonly [number, number],
-    uv3: readonly [number, number],
-  ): void => {
-    const base = vertexCount
-    positions.push(
-      p0[0], p0[1], p0[2],
-      p1[0], p1[1], p1[2],
-      p2[0], p2[1], p2[2],
-      p3[0], p3[1], p3[2],
-    )
-    normals.push(
-      n[0], n[1], n[2],
-      n[0], n[1], n[2],
-      n[0], n[1], n[2],
-      n[0], n[1], n[2],
-    )
-    uvs.push(
-      uv0[0], uv0[1],
-      uv1[0], uv1[1],
-      uv2[0], uv2[1],
-      uv3[0], uv3[1],
-    )
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
-    vertexCount += 4
-  }
-
-  for (let y = 0; y < height; y++) {
-    const yTop = (0.5 - y / height) * scale
-    const yBot = (0.5 - (y + 1) / height) * scale
-    const vTop = 1 - y / height
-    const vBot = 1 - (y + 1) / height
-    const vMid = 1 - (y + 0.5) / height
-
-    for (let x = 0; x < width; x++) {
-      if (!isOpaque(x, y)) continue
-
-      const x0 = (x / width - 0.5) * scale
-      const x1 = ((x + 1) / width - 0.5) * scale
-      const u0 = x / width
-      const u1 = (x + 1) / width
-      const uMid = (x + 0.5) / width
-      const sideUv: readonly [number, number] = [uMid, vMid]
-
-      // Front face (+Z)
-      pushQuad(
-        [x0, yBot, halfZ],
-        [x1, yBot, halfZ],
-        [x1, yTop, halfZ],
-        [x0, yTop, halfZ],
-        [0, 0, 1],
-        [u0, vBot],
-        [u1, vBot],
-        [u1, vTop],
-        [u0, vTop],
-      )
-
-      // Back face (-Z)
-      pushQuad(
-        [x1, yBot, -halfZ],
-        [x0, yBot, -halfZ],
-        [x0, yTop, -halfZ],
-        [x1, yTop, -halfZ],
-        [0, 0, -1],
-        [u1, vBot],
-        [u0, vBot],
-        [u0, vTop],
-        [u1, vTop],
-      )
-
-      // Exposed -X wall
-      if (!isOpaque(x - 1, y)) {
-        pushQuad(
-          [x0, yBot, -halfZ],
-          [x0, yBot, halfZ],
-          [x0, yTop, halfZ],
-          [x0, yTop, -halfZ],
-          [-1, 0, 0],
-          sideUv,
-          sideUv,
-          sideUv,
-          sideUv,
-        )
-      }
-
-      // Exposed +X wall
-      if (!isOpaque(x + 1, y)) {
-        pushQuad(
-          [x1, yBot, halfZ],
-          [x1, yBot, -halfZ],
-          [x1, yTop, -halfZ],
-          [x1, yTop, halfZ],
-          [1, 0, 0],
-          sideUv,
-          sideUv,
-          sideUv,
-          sideUv,
-        )
-      }
-
-      // Exposed +Y wall
-      if (!isOpaque(x, y - 1)) {
-        pushQuad(
-          [x0, yTop, halfZ],
-          [x1, yTop, halfZ],
-          [x1, yTop, -halfZ],
-          [x0, yTop, -halfZ],
-          [0, 1, 0],
-          sideUv,
-          sideUv,
-          sideUv,
-          sideUv,
-        )
-      }
-
-      // Exposed -Y wall
-      if (!isOpaque(x, y + 1)) {
-        pushQuad(
-          [x0, yBot, -halfZ],
-          [x1, yBot, -halfZ],
-          [x1, yBot, halfZ],
-          [x0, yBot, halfZ],
-          [0, -1, 0],
-          sideUv,
-          sideUv,
-          sideUv,
-          sideUv,
-        )
-      }
-    }
-  }
-
+  const mesh = extrudeSpriteToMeshData(rgba, width, height, { scale, flipV: true })
   const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  geometry.setIndex(indices)
+  geometry.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3))
+  geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3))
+  geometry.setAttribute('uv', new THREE.BufferAttribute(mesh.uvs, 2))
+  geometry.setIndex(new THREE.BufferAttribute(mesh.indices, 1))
   geometry.computeBoundingSphere()
   return geometry
 }

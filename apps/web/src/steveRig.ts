@@ -1,8 +1,12 @@
 import * as THREE from 'three'
-
-const PX_TO_BLOCK = 1 / 16
-const SKIN_SIZE = 64
-const PLAYER_SCALE = 0.9375
+import {
+  PLAYER_SCALE,
+  PX_TO_BLOCK,
+  SKIN_SIZE,
+  computeBedrockBoxFaceUvs,
+  createSteveAnimState,
+  evaluateStevePose,
+} from 'mcbe-core/visual'
 
 type Rgba = readonly [number, number, number, number]
 
@@ -181,53 +185,23 @@ export function createBedrockBoxGeometry(
     (dz + inflate * 2) * PX_TO_BLOCK,
   )
 
-  const uDx = Math.floor(dx)
-  const uDy = Math.floor(dy)
-  const uDz = Math.floor(dz)
   const uvAttr = geom.attributes.uv as THREE.BufferAttribute
+  const faces = computeBedrockBoxFaceUvs(dx, dy, dz, u, v, texW, texH)
 
-  const setFaceRect = (
-    faceIndex: number,
-    pu0: number,
-    pv0: number,
-    pw: number,
-    ph: number,
-    invertTopBottom = false,
-  ): void => {
-    const uLeft = pu0 / texW
-    const uRight = (pu0 + pw) / texW
-    const vTop = pv0 / texH
-    const vBottom = (pv0 + ph) / texH
+  faces.forEach((f, faceIndex) => {
     const base = faceIndex * 4
-
-    if (invertTopBottom) {
-      // Three.js +Y and -Y faces have vertices ordered [(-X, -Z/+Z), (+X, -Z/+Z), (-X, +Z/-Z), (+X, +Z/-Z)]
-      // relative to Bedrock's north(-Z)-facing convention.
-      uvAttr.setXY(base + 0, uRight, vBottom)
-      uvAttr.setXY(base + 1, uLeft, vBottom)
-      uvAttr.setXY(base + 2, uRight, vTop)
-      uvAttr.setXY(base + 3, uLeft, vTop)
+    if (f.invertTopBottom) {
+      uvAttr.setXY(base + 0, f.uRight, f.vBottom)
+      uvAttr.setXY(base + 1, f.uLeft, f.vBottom)
+      uvAttr.setXY(base + 2, f.uRight, f.vTop)
+      uvAttr.setXY(base + 3, f.uLeft, f.vTop)
     } else {
-      // Three.js side faces are ordered [TL, TR, BL, BR]
-      uvAttr.setXY(base + 0, uLeft, vTop)
-      uvAttr.setXY(base + 1, uRight, vTop)
-      uvAttr.setXY(base + 2, uLeft, vBottom)
-      uvAttr.setXY(base + 3, uRight, vBottom)
+      uvAttr.setXY(base + 0, f.uLeft, f.vTop)
+      uvAttr.setXY(base + 1, f.uRight, f.vTop)
+      uvAttr.setXY(base + 2, f.uLeft, f.vBottom)
+      uvAttr.setXY(base + 3, f.uRight, f.vBottom)
     }
-  }
-
-  // Face 0: +X (Bedrock west: right side of Steve when facing -Z)
-  setFaceRect(0, u, v + uDz, uDz, uDy)
-  // Face 1: -X (Bedrock east: left side of Steve when facing -Z)
-  setFaceRect(1, u + uDz + uDx, v + uDz, uDz, uDy)
-  // Face 2: +Y (Bedrock up)
-  setFaceRect(2, u + uDz, v, uDx, uDz, true)
-  // Face 3: -Y (Bedrock down)
-  setFaceRect(3, u + uDz + uDx, v, uDx, uDz, true)
-  // Face 4: +Z (Bedrock south: back of Steve)
-  setFaceRect(4, u + uDz + uDx + uDz, v + uDz, uDx, uDy)
-  // Face 5: -Z (Bedrock north: front face of Steve)
-  setFaceRect(5, u + uDz, v + uDz, uDx, uDy)
+  })
 
   uvAttr.needsUpdate = true
   return geom
@@ -372,8 +346,7 @@ export function createSteveRig(
   rightLegMesh.position.set(0, -6 * PX_TO_BLOCK, 0)
   rightLeg.add(rightLegMesh)
 
-  let smoothSpeed = 0
-  let distMoved = 0
+  const animState = createSteveAnimState()
 
   const update = (
     dt: number,
@@ -381,32 +354,15 @@ export function createSteveRig(
     walking: boolean,
     speedBlocksPerSec = 4.317,
   ): void => {
-    const safeDt = Math.max(0, Math.min(dt, 0.1))
-    // Bedrock modified_move_speed is ~0.45–0.60 at normal walk speed (4.317 b/s)
-    const targetSpeed = walking ? Math.min(0.6, Math.max(0.35, (speedBlocksPerSec / 4.317) * 0.58)) : 0.0
-    const damp = 1 - Math.exp(-safeDt * 10)
-    smoothSpeed += (targetSpeed - smoothSpeed) * damp
-    if (!walking && smoothSpeed < 0.001) {
-      smoothSpeed = 0
-    }
-
-    distMoved += safeDt * speedBlocksPerSec * smoothSpeed
-
-    // Exact Bedrock Molang humanoid walk swing
-    const tcos0 = Math.cos(distMoved * 0.6662) * smoothSpeed * 1.0
-    leftArm.rotation.x = tcos0
-    rightArm.rotation.x = -tcos0
-    leftLeg.rotation.x = -tcos0 * 1.4
-    rightLeg.rotation.x = tcos0 * 1.4
-
-    // Exact Bedrock idle breathing arm bob
-    const armBob = Math.cos(simTime * 1.801) * 0.05 + 0.05
-    leftArm.rotation.z = -armBob
-    rightArm.rotation.z = armBob
-
-    // Subtle idle head look
-    head.rotation.y = Math.sin(simTime * 0.55) * 0.14
-    head.rotation.x = Math.sin(simTime * 0.37) * 0.04
+    const pose = evaluateStevePose(animState, dt, simTime, walking, speedBlocksPerSec)
+    leftArm.rotation.x = pose.leftArm[0]
+    leftArm.rotation.z = pose.leftArm[2]
+    rightArm.rotation.x = pose.rightArm[0]
+    rightArm.rotation.z = pose.rightArm[2]
+    leftLeg.rotation.x = pose.leftLeg[0]
+    rightLeg.rotation.x = pose.rightLeg[0]
+    head.rotation.x = pose.head[0]
+    head.rotation.y = pose.head[1]
   }
 
   const dispose = (): void => {

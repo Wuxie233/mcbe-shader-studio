@@ -18,7 +18,7 @@ import build_probe_01 as probe
 from profiles.extract_profile import extract_profile, read_json, strip_comments
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = Path(os.environ.get("MCBE_BASELINE", "/wuxie/tmp/mcbe-baseline-netease-3.10.5"))
+BASE = Path(os.environ.get("MCBE_BASELINE", "/wuxie/data/mc-assets/netease-1.21.50/raw"))
 VANILLA = BASE / "resource_packs/vanilla/materials"
 NETEASE = BASE / "resource_packs/vanilla_netease/materials"
 PROFILE = ROOT / "profiles/netease-3.10-gl/profile.json"

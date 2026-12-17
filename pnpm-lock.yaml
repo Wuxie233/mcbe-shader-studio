@@ -47,6 +47,9 @@ importers:
       lucide-react:
         specifier: ^0.511.0
         version: 0.511.0(react@19.3.1)
+      mcbe-core:
+        specifier: github:Wuxie233/mcbe-core#main
+        version: https://codeload.github.com/Wuxie233/mcbe-core/tar.gz/b8e354529d8e346a828ca4df74803ceec3c92530
       react:
         specifier: ^19.1.0
         version: 19.3.1
@@ -789,6 +792,11 @@ packages:
 
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
+
+  mcbe-core@https://codeload.github.com/Wuxie233/mcbe-core/tar.gz/b8e354529d8e346a828ca4df74803ceec3c92530:
+    resolution: {tarball: https://codeload.github.com/Wuxie233/mcbe-core/tar.gz/b8e354529d8e346a828ca4df74803ceec3c92530}
+    version: 0.1.0
+    hasBin: true
 
   meshoptimizer@0.18.1:
     resolution: {integrity: sha512-ZhoIoL7TNV4s5B6+rx5mC//fw8/POGyNxS/DZyCJeiZ12ScLfVwRE/GfsxwiTkMYYD5DmK2/JXnEVXqL4rF+Sw==}
@@ -1533,6 +1541,8 @@ snapshots:
   magic-string@0.30.21:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  mcbe-core@https://codeload.github.com/Wuxie233/mcbe-core/tar.gz/b8e354529d8e346a828ca4df74803ceec3c92530: {}
 
   meshoptimizer@0.18.1: {}
 

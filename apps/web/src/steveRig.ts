@@ -147,6 +147,17 @@ export function createSteveSkinTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace
   tex.generateMipmaps = false
   tex.needsUpdate = true
+
+  if (ctx && typeof Image !== 'undefined') {
+    const img = new Image()
+    img.onload = () => {
+      ctx.clearRect(0, 0, SKIN_SIZE, SKIN_SIZE)
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(img, 0, 0, SKIN_SIZE, SKIN_SIZE)
+      tex.needsUpdate = true
+    }
+    img.src = '/vanilla/steve.png'
+  }
   return tex
 }
 

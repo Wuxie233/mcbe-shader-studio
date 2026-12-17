@@ -34,6 +34,7 @@ import {
   createOakLeavesTexture,
   createPlankTexture,
   createStoneTexture,
+  onTextureUpdated,
 } from './textures'
 import {
   createBedrockBobberRig,
@@ -42,6 +43,7 @@ import {
   createExtrudedSwordGeometry,
   createFishingRodTexture,
   createParabolicLineGeometry,
+  loadVanillaExtrudedItem,
   type BedrockBobberRig,
 } from './voxelProps'
 
@@ -68,7 +70,12 @@ interface PreviewCanvasProps {
 }
 
 const FISHING_BOBBER_POS = new THREE.Vector3(1.22, -0.44, -0.78)
-const FISHING_ROD_TIP_POS = new THREE.Vector3(-0.96, 0.72, 0.64)
+const FISHING_ROD_POS = new THREE.Vector3(-1.26, 0.36, 0.88)
+const FISHING_ROD_ROT = new THREE.Euler(0.18, -0.52, -0.18)
+// Exact top-right tip pixel (14.5/16 - 0.5, 0.5 - 1.5/16) * 0.92 transformed by rod world matrix
+const FISHING_ROD_TIP_POS = new THREE.Vector3(0.37375, 0.37375, 0)
+  .applyEuler(FISHING_ROD_ROT)
+  .add(FISHING_ROD_POS)
 
 function pngBytesToDataUrl(bytes: Uint8Array): string {
   let bin = ''
@@ -375,16 +382,25 @@ export function PreviewCanvas({
     plinthTopTex.wrapT = THREE.RepeatWrapping
     plinthTopTex.repeat.set(5, 5)
     plinthTopTex.needsUpdate = true
+    onTextureUpdated(tex.grassTop, () => {
+      plinthTopTex.needsUpdate = true
+    })
     const plinthSideTex = tex.grassSide.clone()
     plinthSideTex.wrapS = THREE.RepeatWrapping
     plinthSideTex.wrapT = THREE.ClampToEdgeWrapping
     plinthSideTex.repeat.set(5, 1)
     plinthSideTex.needsUpdate = true
+    onTextureUpdated(tex.grassSide, () => {
+      plinthSideTex.needsUpdate = true
+    })
     const plinthDirtTex = tex.dirt.clone()
     plinthDirtTex.wrapS = THREE.RepeatWrapping
     plinthDirtTex.wrapT = THREE.RepeatWrapping
     plinthDirtTex.repeat.set(5, 5)
     plinthDirtTex.needsUpdate = true
+    onTextureUpdated(tex.dirt, () => {
+      plinthDirtTex.needsUpdate = true
+    })
 
     const plinthMats = [
       makeBedrockEnvMaterial(plinthSideTex),
@@ -414,13 +430,16 @@ export function PreviewCanvas({
     scene.add(skyMesh)
     skyboxMeshRef.current = skyMesh
 
-    // Fishing Line Pro rig: 3D extruded fishing rod + Bedrock red/white bobber + water + parabolic tube
+    let unmounted = false
+
+    // Fishing Line Pro rig: 3D extruded vanilla cast fishing rod + Bedrock red/white bobber + water + parabolic tube
     const fishingGroup = new THREE.Group()
     const rodTex = createFishingRodTexture()
     const rodGeom = createExtrudedFishingRodGeometry(0.92)
     const rodMesh = new THREE.Mesh(rodGeom, makeBedrockEnvMaterial(rodTex))
-    rodMesh.position.set(-1.26, 0.42, 0.88)
-    rodMesh.rotation.set(0.18, -0.52, -0.18)
+    rodMesh.position.copy(FISHING_ROD_POS)
+    rodMesh.rotation.copy(FISHING_ROD_ROT)
+    loadVanillaExtrudedItem('/vanilla/fishing_rod_cast.png', rodTex, rodMesh, 0.92, () => unmounted)
 
     const bobberRig = createBedrockBobberRig(t => makeBedrockEnvMaterial(t))
     bobberRig.group.position.copy(FISHING_BOBBER_POS)
@@ -501,7 +520,7 @@ export function PreviewCanvas({
     group.add(crackMesh)
     crackMeshRef.current = crackMesh
 
-    // 3D Extruded Enchanted Diamond Sword prop (MCWS fmbe-item-extrude + entity_glint)
+    // 3D Extruded Enchanted Vanilla Diamond Sword prop (MCWS fmbe-item-extrude + entity_glint)
     const swordTex = createDiamondSwordTexture()
     swordTexRef.current = swordTex
     const swordGeom = createExtrudedSwordGeometry(0.95)
@@ -510,6 +529,7 @@ export function PreviewCanvas({
     glintMesh.visible = false
     scene.add(glintMesh)
     glintMeshRef.current = glintMesh
+    loadVanillaExtrudedItem('/vanilla/diamond_sword.png', swordTex, glintMesh, 0.95, () => unmounted)
 
     // Real Bedrock Steve Rig (MCWS geometry.humanoid.custom + 64x64 UV + Molang walk/idle)
     const steveRig = createSteveRig(skinTex => makeBedrockEnvMaterial(skinTex))
@@ -906,6 +926,7 @@ export function PreviewCanvas({
     startLoop()
 
     return () => {
+      unmounted = true
       stopLoop()
       resetCameraFnRef.current = null
       intersectionObserver.disconnect()

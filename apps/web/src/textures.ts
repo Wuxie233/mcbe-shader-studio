@@ -15,6 +15,7 @@ function clampByte(v: number): number {
 function makePixelTexture(
   size: number,
   paint: (x: number, y: number) => Rgba,
+  vanillaUrl?: string,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas')
   canvas.width = size
@@ -37,7 +38,28 @@ function makePixelTexture(
   tex.minFilter = THREE.NearestFilter
   tex.colorSpace = THREE.SRGBColorSpace
   tex.needsUpdate = true
+
+  if (vanillaUrl && typeof Image !== 'undefined') {
+    const vImg = new Image()
+    vImg.onload = () => {
+      ctx.clearRect(0, 0, size, size)
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(vImg, 0, 0, size, size)
+      tex.needsUpdate = true
+      const listeners = tex.userData.onVanillaLoaded as Array<() => void> | undefined
+      if (listeners) {
+        for (const fn of listeners) fn()
+      }
+    }
+    vImg.src = vanillaUrl
+  }
   return tex
+}
+
+export function onTextureUpdated(tex: THREE.CanvasTexture, fn: () => void): void {
+  const list = (tex.userData.onVanillaLoaded as Array<() => void> | undefined) ?? []
+  list.push(fn)
+  tex.userData.onVanillaLoaded = list
 }
 
 // Structured 2-3px dirt soil pixel used by both Dirt and Grass Side
@@ -102,11 +124,11 @@ export function createGrassTopTexture(): THREE.CanvasTexture {
       clampByte(b - hueShift * 0.4),
       255,
     ]
-  })
+  }, '/vanilla/grass_top.png')
 }
 
 export function createDirtTexture(): THREE.CanvasTexture {
-  return makePixelTexture(16, (x, y) => sampleDirtPixel(x, y))
+  return makePixelTexture(16, (x, y) => sampleDirtPixel(x, y), '/vanilla/dirt.png')
 }
 
 // Jagged 2-5px grass overhang profiles across the 16px width
@@ -134,7 +156,7 @@ export function createGrassSideTexture(): THREE.CanvasTexture {
       return [clampByte(dr * 0.62), clampByte(dg * 0.62), clampByte(db * 0.62), 255]
     }
     return [dr, dg, db, 255]
-  })
+  }, '/vanilla/grass_side.png')
 }
 
 // Horizontal rocky strata bands with 2-4px crevice contrast (Minecraft stone feel)
@@ -172,7 +194,7 @@ export function createStoneTexture(): THREE.CanvasTexture {
     const [r, g, b] = tones[idx]
     const micro = (hash2d(x, y, 53) - 0.5) * 6
     return [clampByte(r + micro), clampByte(g + micro), clampByte(b + micro), 255]
-  })
+  }, '/vanilla/stone.png')
 }
 
 // Clustered 2x2 / 3x3 oak leaf tufts tinted with Plains foliage #77AB2F (119, 171, 47)
@@ -210,7 +232,7 @@ export function createOakLeavesTexture(): THREE.CanvasTexture {
     const [r, g, b] = tones[ch] ?? tones['3']
     const jitter = (hash2d(x, y, 79) - 0.5) * 8
     return [clampByte(r + jitter * 0.7), clampByte(g + jitter), clampByte(b + jitter * 0.4), 255]
-  })
+  }, '/vanilla/leaves_oak.png')
 }
 
 // 4 horizontal oak plank rows with staggered seams, 1px dark groove, 1px lighter bevel highlight
@@ -248,7 +270,7 @@ export function createPlankTexture(): THREE.CanvasTexture {
     const g = ry === 3 ? 128 : 140
     const b = ry === 3 ? 78 : 88
     return [clampByte(r * rowTone), clampByte(g * rowTone), clampByte(b * rowTone), 255]
-  })
+  }, '/vanilla/planks_oak.png')
 }
 
 // Authentic jagged branching pixel cracks radiating from center across stages 1..9
@@ -284,5 +306,5 @@ export function createCrackTexture(stage: number): THREE.CanvasTexture {
     const coreDark = age >= 2 ? 12 : 24
     const alpha = Math.min(235, 135 + age * 22 + clampedStage * 6)
     return [coreDark, coreDark + 2, coreDark + 5, alpha]
-  })
+  }, clampedStage > 0 ? `/vanilla/destroy_stage_${clampedStage}.png` : undefined)
 }

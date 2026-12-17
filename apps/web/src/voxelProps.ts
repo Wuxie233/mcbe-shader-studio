@@ -342,6 +342,36 @@ function createSolidColorTexture(r: number, g: number, b: number): THREE.DataTex
  * Builds a Bedrock-authentic fishing bobber rig (red top float, white bottom float,
  * dark metal hook stem below, and a translucent Bedrock Plains `#44AFF5` water patch).
  */
+/**
+ * Loads a real vanilla 16×16 item PNG into a CanvasTexture and rebuilds the
+ * target mesh's extruded voxel BufferGeometry to match the real pixel silhouette.
+ */
+export function loadVanillaExtrudedItem(
+  url: string,
+  tex: THREE.CanvasTexture,
+  mesh: THREE.Mesh,
+  scale: number,
+  isCancelled: () => boolean,
+): void {
+  if (typeof Image === 'undefined') return
+  const img = new Image()
+  img.onload = () => {
+    if (isCancelled()) return
+    const canvas = tex.image as HTMLCanvasElement
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    tex.needsUpdate = true
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    const nextGeom = createExtrudedSpriteGeometry(data, canvas.width, canvas.height, scale)
+    mesh.geometry.dispose()
+    mesh.geometry = nextGeom
+  }
+  img.src = url
+}
+
 export function createBedrockBobberRig(
   materialFactory?: (tex: THREE.Texture) => THREE.Material,
 ): BedrockBobberRig {

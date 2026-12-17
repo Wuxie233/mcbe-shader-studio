@@ -3,6 +3,7 @@
 面向 **Minecraft 基岩版（MCBE）** 的免费开源、零冲突、模块化视觉增强与资源包工坊：浏览器端 3D 实时预览 + 一键编译 `.mcpack` + URL 预设直连分享。
 
 - **在线工坊（免登录即用，支持手机端）**：https://shader.wuxie233.com/
+- **所属组织 / 源码仓库**：[NEMC Studio](https://github.com/nemc-studio)（[`nemc-studio/shader-studio`](https://github.com/nemc-studio/shader-studio)）
 - **开源协议**：[GPL-3.0-only](LICENSE)
 - **安全边界**：100% 合法视觉 / PvP 美化，编译器内置静态与材质白名单，严格禁止 `DisableDepthTest`、透视、矿透或任何反作弊绕过。
 - **版权规范**：仓库仅包含自研代码与程序化素材，绝不提交原版贴图、完整原版 JSON/GLSL 转储或二进制 `.mcpack`。
@@ -68,7 +69,7 @@ pnpm compile:pack all-in-one-pvp ./all-in-one-pvp.mcpack \
   - Build command：`pnpm install --frozen-lockfile && pnpm build`
   - Build output directory：`apps/web/dist`
 - **GitHub Pages**：
-  - 构建 `apps/web/dist` 后直接发布到 `gh-pages` 分支或通过 GitHub Actions Pages 部署（若部署在子路径，构建时设置 `VITE_BASE=/mcbe-shader-studio/` 或在 `vite.config.ts` 配置 `base: './'`）。
+  - 构建 `apps/web/dist` 后直接发布到 `gh-pages` 分支或通过 GitHub Actions Pages 部署（若部署在子路径，构建时设置 `VITE_BASE=/shader-studio/` 或在 `vite.config.ts` 配置 `base: './'`）。
 
 ---
 

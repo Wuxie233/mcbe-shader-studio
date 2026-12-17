@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+# 1. Hard public-repo guard: never stage vanilla Mojang PNGs or APKs
+leaked=$(git diff --cached --name-only --diff-filter=ACM | grep -iE '(^apps/web/public/vanilla/|\.apk$)' || true)
+if [ -n "$leaked" ]; then
+  echo "[mcbe-shader-studio pre-commit] BLOCKED: vanilla assets or APK staged in public repo:" >&2
+  echo "$leaked" >&2
+  exit 1
+fi
+
+# 2. Fast typecheck + copyright hygiene test
+pnpm -r --if-present typecheck
+pnpm exec vitest run tests/no-vanilla-assets.test.ts

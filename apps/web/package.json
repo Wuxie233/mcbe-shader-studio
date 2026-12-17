@@ -22,7 +22,7 @@
     "@studio/skybox": "workspace:*",
     "@studio/trail": "workspace:*",
     "lucide-react": "^0.511.0",
-    "mcbe-core": "github:Wuxie233/mcbe-core#main",
+    "mcbe-core": "github:nemc-studio/mcbe-core#main",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "three": "^0.176.0"

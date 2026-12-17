@@ -48,8 +48,8 @@ importers:
         specifier: ^0.511.0
         version: 0.511.0(react@19.3.1)
       mcbe-core:
-        specifier: github:Wuxie233/mcbe-core#main
-        version: https://codeload.github.com/Wuxie233/mcbe-core/tar.gz/b8e354529d8e346a828ca4df74803ceec3c92530
+        specifier: github:nemc-studio/mcbe-core#main
+        version: https://codeload.github.com/nemc-studio/mcbe-core/tar.gz/ae7262f6bcd9ebb203bfab2ff2deb350f860ee4e
       react:
         specifier: ^19.1.0
         version: 19.3.1
@@ -793,8 +793,8 @@ packages:
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
 
-  mcbe-core@https://codeload.github.com/Wuxie233/mcbe-core/tar.gz/b8e354529d8e346a828ca4df74803ceec3c92530:
-    resolution: {tarball: https://codeload.github.com/Wuxie233/mcbe-core/tar.gz/b8e354529d8e346a828ca4df74803ceec3c92530}
+  mcbe-core@https://codeload.github.com/nemc-studio/mcbe-core/tar.gz/ae7262f6bcd9ebb203bfab2ff2deb350f860ee4e:
+    resolution: {tarball: https://codeload.github.com/nemc-studio/mcbe-core/tar.gz/ae7262f6bcd9ebb203bfab2ff2deb350f860ee4e}
     version: 0.1.0
     hasBin: true
 
@@ -1542,7 +1542,7 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  mcbe-core@https://codeload.github.com/Wuxie233/mcbe-core/tar.gz/b8e354529d8e346a828ca4df74803ceec3c92530: {}
+  mcbe-core@https://codeload.github.com/nemc-studio/mcbe-core/tar.gz/ae7262f6bcd9ebb203bfab2ff2deb350f860ee4e: {}
 
   meshoptimizer@0.18.1: {}
 
